@@ -1,0 +1,177 @@
+import { Editor } from '@tiptap/core';
+import { Placeholder } from '@tiptap/extensions';
+import { liveQuery } from 'dexie';
+import { db } from '../db/db';
+import { noteExtensions, parseNote } from '../note/schema';
+import { createIcon, type IconName } from '../shared/icons';
+import { request, type EditorMessage } from '../shared/messages';
+import type { Highlight } from '../shared/types';
+import { MarkdownPaste } from './markdown-paste';
+import { TagInput } from './tags';
+
+const element = (id: string) => document.getElementById(id)!;
+const hostOrigin = location.ancestorOrigins[0];
+
+function postToHost(message: EditorMessage): void {
+  window.parent.postMessage(message, hostOrigin);
+}
+
+function showError(message: string): void {
+  element('status').textContent = message;
+  element('status').hidden = false;
+}
+
+function createFormatBar(editor: Editor): void {
+  const bar = element('format');
+  const updates: (() => void)[] = [];
+
+  const add = (
+    label: string,
+    content: string | { icon: IconName },
+    run: () => void,
+    isActive: () => boolean,
+    style = '',
+  ) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.style.cssText = style;
+    button.append(typeof content === 'string' ? content : createIcon(content.icon));
+    button.addEventListener('mousedown', (event) => event.preventDefault()); // Keep the selection.
+    button.addEventListener('click', run);
+    updates.push(() => button.setAttribute('aria-pressed', String(isActive())));
+    bar.append(button);
+  };
+  const separate = () => {
+    const line = document.createElement('span');
+    line.className = 'separator';
+    bar.append(line);
+  };
+  const chain = () => editor.chain().focus();
+
+  add('粗体', 'B', () => chain().toggleBold().run(), () => editor.isActive('bold'), 'font-weight:700');
+  add('斜体', 'I', () => chain().toggleItalic().run(), () => editor.isActive('italic'), 'font-style:italic');
+  add('下划线', 'U', () => chain().toggleUnderline().run(), () => editor.isActive('underline'), 'text-decoration:underline');
+  add('删除线', 'S', () => chain().toggleStrike().run(), () => editor.isActive('strike'), 'text-decoration:line-through');
+  add('高亮', { icon: 'pen' }, () => chain().toggleHighlight().run(), () => editor.isActive('highlight'));
+  separate();
+  add('无序列表', { icon: 'bulletList' }, () => chain().toggleBulletList().run(), () => editor.isActive('bulletList'));
+  add('有序列表', { icon: 'orderedList' }, () => chain().toggleOrderedList().run(), () => editor.isActive('orderedList'));
+  add('代码块', { icon: 'code' }, () => chain().toggleCodeBlock().run(), () => editor.isActive('codeBlock'));
+  separate();
+  add('标题 1', 'H1', () => chain().toggleHeading({ level: 1 }).run(), () => editor.isActive('heading', { level: 1 }));
+  add('标题 2', 'H2', () => chain().toggleHeading({ level: 2 }).run(), () => editor.isActive('heading', { level: 2 }));
+
+  const updateAll = () => updates.forEach((update) => update());
+  editor.on('transaction', updateAll);
+  updateAll();
+}
+
+function startEditor(initial: Highlight): void {
+  const { id } = initial;
+  let dirty = false;
+  let saving = 0;
+
+  const markDirty = () => {
+    dirty = true;
+    void save();
+  };
+
+  const tags = new TagInput(element('tags'), markDirty);
+  tags.set(initial.tags);
+
+  const editor = new Editor({
+    element: element('note'),
+    extensions: [
+      ...noteExtensions,
+      Placeholder.configure({ placeholder: '写点笔记…（支持 Markdown）' }),
+      MarkdownPaste,
+    ],
+    content: initial.note,
+    // MarkdownPaste already handles Markdown; these rules would process it a second time.
+    enablePasteRules: false,
+    editorProps: { attributes: { class: 'note-content', 'aria-label': '笔记内容' } },
+    onUpdate: markDirty,
+  });
+  createFormatBar(editor);
+  editor.commands.focus('end');
+
+  /**
+   * Every edit is sent right away, without delaying or combining saves: a message sent while
+   * the tab is closing never arrives, so anything held back would be lost.
+   *
+   * The service worker does the writing, so a save finishes even if this frame is removed
+   * right after the message has been sent. Messages arrive, and are written, in order.
+   */
+  async function save(): Promise<void> {
+    if (!dirty) return;
+    dirty = false;
+    saving++;
+    try {
+      const note = editor.isEmpty ? null : editor.getJSON();
+      await request('note:save', { id, note, tags: tags.value });
+      element('status').hidden = true;
+    } catch (error) {
+      dirty = true; // The next edit, or closing the editor, tries again.
+      showError(`保存失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      saving--;
+    }
+  }
+
+  /** Shows changes made elsewhere, unless there are unsaved changes here. */
+  function syncFromDatabase(latest: Highlight | undefined): void {
+    if (!latest || dirty || saving) return;
+    if (latest.tags.join('\n') !== tags.value.join('\n')) tags.set(latest.tags);
+    const isSame = latest.note
+      ? parseNote(latest.note).eq(parseNote(editor.getJSON()))
+      : editor.isEmpty;
+    if (!isSame) editor.commands.setContent(latest.note, { emitUpdate: false });
+  }
+
+  function saveNow(): void {
+    tags.commit();
+    void save();
+  }
+
+  window.addEventListener('blur', saveNow);
+  window.addEventListener('pagehide', saveNow);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) saveNow();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.isComposing) return;
+    saveNow();
+    postToHost({ type: 'editor:close' });
+  });
+  liveQuery(() => db.highlights.get(id)).subscribe({ next: syncFromDatabase, error: console.error });
+}
+
+function reportHeight(): void {
+  // Measures the content itself: the note area may currently be scrolled or squeezed.
+  const note = element('note');
+  const content = note.firstElementChild?.getBoundingClientRect().height ?? 0;
+  const others = element('app').getBoundingClientRect().height - note.getBoundingClientRect().height;
+  postToHost({ type: 'editor:resize', height: Math.ceil(content + others + 1) });
+}
+
+async function main(): Promise<void> {
+  const highlight = await db.highlights.get(decodeURIComponent(location.hash.slice(1)));
+  if (!highlight) {
+    showError('这条笔记已被删除');
+    return;
+  }
+  // Any site can embed this page, so a note only opens on the site it belongs to.
+  if (location.ancestorOrigins.length !== 1 || hostOrigin !== new URL(highlight.pageKey).origin) {
+    return;
+  }
+  startEditor(highlight);
+
+  const resizeObserver = new ResizeObserver(reportHeight);
+  for (const target of [element('note').firstElementChild!, element('tags'), element('status')]) {
+    resizeObserver.observe(target);
+  }
+}
+
+main().catch((error: unknown) => showError(`无法打开笔记：${String(error)}`));

@@ -1,0 +1,8 @@
+/* Painted through the CSS Custom Highlight API; the page's DOM is never modified.
+   Keep the colors in sync with COLOR_HEX in shared/types.ts. */
+::highlight(gz-highlighter-yellow) { background-color: #fff59d; color: #1b1b1b; }
+::highlight(gz-highlighter-green) { background-color: #b9f6ca; color: #1b1b1b; }
+::highlight(gz-highlighter-blue) { background-color: #b3e5fc; color: #1b1b1b; }
+::highlight(gz-highlighter-pink) { background-color: #ffcdd2; color: #1b1b1b; }
+::highlight(gz-highlighter-purple) { background-color: #e1bee7; color: #1b1b1b; }
+::highlight(gz-highlighter-flash) { background-color: #ff9800; color: #1b1b1b; }

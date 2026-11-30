@@ -1,0 +1,34 @@
+@import '../note/note.css';
+
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: #1b1f2a; color: #e6e8ee; font: 14px/1.5 system-ui, sans-serif; overflow: hidden; }
+[hidden] { display: none !important; }
+#app { display: flex; flex-direction: column; max-height: 100vh; }
+button { all: unset; box-sizing: border-box; cursor: pointer; }
+button:focus-visible { outline: 2px solid #35c58b; }
+.icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+
+#tags { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px;
+  max-height: 72px; overflow-y: auto; padding: 7px 10px; color: #8d95a7; }
+#tags input { flex: 1; min-width: 70px; border: 0; outline: 0; background: none; color: #e6e8ee; font: inherit; font-size: 13px; }
+.tag { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 8px; border-radius: 10px;
+  background: #2d3342; color: #cfd4df; font-size: 12px; }
+.tag button { display: grid; }
+.tag .icon { width: 12px; height: 12px; }
+
+#note { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid #2d3342; background: #202534; }
+#note .tiptap { min-height: 56px; padding: 8px 12px; outline: 0; }
+#note p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0;
+  color: #747c8f; pointer-events: none; }
+
+#format { display: flex; flex: none; align-items: center; gap: 1px; padding: 4px 8px; background: #202534; }
+#format button { display: grid; place-items: center; min-width: 26px; height: 26px; border-radius: 5px;
+  color: #aeb5c4; font-size: 13px; }
+#format button:hover { background: #2d3342; }
+#format button[aria-pressed='true'] { background: #0f9d66; color: #fff; }
+#format .separator { width: 1px; height: 16px; margin: 0 4px; background: #3a4152; }
+
+#status { flex: none; padding: 6px 12px; background: #5b2329; color: #ffd9dc; font-size: 12px; }

@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "GZ Web Highlighter",
+  "description": "网页高亮与笔记：数据保存在本地，支持 Markdown 注解、汇总、导入和导出。",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvxDa3a3/X4+0u97IORp3lLj598EOeu624lpSbatIwHKZuGyRw37kvcG+usK1p/KAdPLqwheKEKuyvkjrOjayzkXs0RQMYdTXh0VxaJ7mtXsguHILcpYGhcKJrGTVH7DWhyrHvoiaT+kiaqLBdmRhvrhiARtOI22Uef3Eo8GRHx7QstG5hFkIqGhJuvzY2xveGkoD2Xeb2pHw+OL57lxZyNP080jI0V9w03EzgVjE8rS7g0/pdh7WXUpb+0n0DneAryiIz4YRMrLeDOq87YL2s4a03/pywCvk4qrNwaRCKA6IRcBE7hK5aPdmsxdrGlalhHXtWMZS3FkXhNPPYlWcBQIDAQAB",
+  "incognito": "not_allowed",
+  "permissions": ["storage", "unlimitedStorage", "contextMenus", "sidePanel", "scripting", "favicon"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_title": "打开笔记汇总" },
+  "side_panel": { "default_path": "panel.html" },
+  "web_accessible_resources": [
+    { "resources": ["editor.html"], "matches": ["http://*/*", "https://*/*"] }
+  ],
+  "cross_origin_embedder_policy": { "value": "require-corp" },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}
