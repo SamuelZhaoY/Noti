@@ -1,0 +1,7 @@
+{
+  "appName": { "message": "GZ Web Highlighter" },
+  "appDescription": {
+    "message": "网页高亮与笔记：数据保存在本地，支持 Markdown 注解、汇总、导入、导出和 AI 问答。"
+  },
+  "actionTitle": { "message": "打开笔记汇总" }
+}

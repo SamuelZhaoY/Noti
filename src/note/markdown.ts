@@ -125,6 +125,7 @@ const serializer = new MarkdownSerializer(
     // Markdown has no underline or highlight syntax; these HTML tags work in most viewers.
     underline: { open: '<u>', close: '</u>', mixable: true },
     highlight: { open: '<mark>', close: '</mark>', mixable: true },
+    question: { open: '<span data-note="question">', close: '</span>', mixable: true },
   },
   { escapeExtraCharacters: /[<>]/g },
 );

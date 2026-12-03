@@ -1,9 +1,18 @@
-import { getSchema, type Extensions } from '@tiptap/core';
+import { getSchema, Mark, type Extensions } from '@tiptap/core';
 import Highlight from '@tiptap/extension-highlight';
 import { DOMSerializer, Node } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
 import type { NoteDoc } from '../shared/types';
 import { highlightCode, resolveLanguage } from './languages';
+
+/** A question asked of the AI chat, inserted with its answer; shown in its own color. */
+const Question = Mark.create({
+  name: 'question',
+  // Typing right after the question is the user's own text again.
+  inclusive: false,
+  parseHTML: () => [{ tag: 'span[data-note="question"]' }],
+  renderHTML: () => ['span', { 'data-note': 'question' }, 0],
+});
 
 /** The formats a note supports. The editor, the panel, import and export all share this. */
 export const noteExtensions: Extensions = [
@@ -15,6 +24,7 @@ export const noteExtensions: Extensions = [
     },
   }),
   Highlight,
+  Question,
 ];
 
 export const noteSchema = getSchema(noteExtensions);

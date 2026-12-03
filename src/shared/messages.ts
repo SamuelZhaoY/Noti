@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { EditorSize } from './editor-size';
 import type { Color, Highlight, HighlightDraft, NoteDoc, PageHighlight } from './types';
 
@@ -39,12 +40,21 @@ export type TabMessage =
 /** Messages the editor iframe posts to the content script that hosts it. */
 export type EditorMessage = { type: 'editor:resize'; height: number } | { type: 'editor:close' };
 
+/** Sent from the web page to the note editor's iframe. */
+export type HostMessage = { type: 'host:focus' };
+
+/**
+ * Sent from the panel to the note editors in every tab, through the extension rather than
+ * the web page, so a page cannot fake it. The editor in tab `tabId` answers `true`.
+ */
+export type PanelMessage = { type: 'editor:insert'; tabId: number; markdown: string };
+
 export async function request<T extends RequestType>(
   type: T,
   payload: Requests[T]['payload'],
 ): Promise<Requests[T]['result']> {
   const response: Response<T> | undefined = await chrome.runtime.sendMessage({ type, payload });
-  if (!response) throw new Error('插件后台没有响应');
+  if (!response) throw new Error(t('error.noResponse'));
   if (!response.ok) throw new Error(response.error);
   return response.result;
 }

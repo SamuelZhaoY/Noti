@@ -1,11 +1,22 @@
 import { render, type ComponentChildren } from 'preact';
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { mergeAll, readSnapshot, replaceAll, type Snapshot } from '../db/store';
+import {
+  initLocale,
+  LOCALE_NAMES,
+  LOCALE_SETTINGS,
+  localeSetting,
+  onLocaleChange,
+  saveLocaleSetting,
+  t,
+  toLocaleSetting,
+} from '../i18n';
 import { formatDate } from '../shared/format';
 import { groupByPage, groupBySite, type PageGroup } from '../shared/group';
 import { request } from '../shared/messages';
 import { parseBackup, toBackup } from '../transfer/backup';
 import { toMarkdown } from '../transfer/markdown-export';
+import { ChatPanel } from './ChatPanel';
 import { HighlightCard } from './HighlightCard';
 import { useCurrentPageKey, useSnapshot } from './hooks';
 import { Icon } from './Icon';
@@ -53,7 +64,39 @@ function Section(props: SectionProps) {
   );
 }
 
+/** Re-renders the panel when the language changes, here or in another window. */
+function useLocale(): void {
+  const [, setVersion] = useState(0);
+  useEffect(
+    () =>
+      onLocaleChange(() => {
+        document.title = t('app.name');
+        setVersion((v) => v + 1);
+      }),
+    [],
+  );
+}
+
+function LanguageSelect() {
+  return (
+    <select
+      class="language"
+      aria-label={t('lang.label')}
+      title={t('lang.label')}
+      value={localeSetting()}
+      onChange={(event) => void saveLocaleSetting(toLocaleSetting(event.currentTarget.value))}
+    >
+      {LOCALE_SETTINGS.map((value) => (
+        <option key={value} value={value}>
+          {value === 'auto' ? t('lang.auto') : LOCALE_NAMES[value]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function App() {
+  useLocale();
   const [view, setView] = useState<View>('site');
   const [query, setQuery] = useState('');
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -89,13 +132,13 @@ function App() {
   const exportMarkdown = () =>
     run(async () => {
       const content = toMarkdown(await readSnapshot());
-      download(`网页笔记-${formatDate(Date.now())}.md`, 'text/markdown', content);
+      download(`${t('export.fileName')}-${formatDate(Date.now())}.md`, 'text/markdown', content);
     });
 
   const exportBackup = () =>
     run(async () => {
       const content = toBackup(await readSnapshot());
-      download(`网页笔记-${formatDate(Date.now())}.json`, 'application/json', content);
+      download(`${t('export.fileName')}-${formatDate(Date.now())}.json`, 'application/json', content);
     });
 
   const readFile = (input: HTMLInputElement) => {
@@ -124,13 +167,13 @@ function App() {
   const merge = () =>
     finishImport(async (data) => {
       const { added, updated, deleted } = await mergeAll(data);
-      return `合并完成：新增 ${added} 条，更新 ${updated} 条，删除 ${deleted} 条`;
+      return t('panel.merged', { added, updated, deleted });
     });
 
   const replace = () =>
     finishImport(async (data) => {
       await replaceAll(data);
-      return `已恢复备份：共 ${data.highlights.length} 条笔记`;
+      return t('panel.restored', { count: data.highlights.length });
     });
 
   const renderPage = ({ page, highlights }: PageGroup, siteName?: string) => {
@@ -147,7 +190,7 @@ function App() {
               <span class="title">{page.title || decodeUrl(page.url)}</span>
               {siteName && <span class="subtitle">{siteName}</span>}
             </span>
-            {isCurrent && <span class="badge">当前页</span>}
+            {isCurrent && <span class="badge">{t('panel.currentPage')}</span>}
             <span class="count">{highlights.length}</span>
           </>
         }
@@ -190,55 +233,60 @@ function App() {
     <>
       <header class="top">
         <div class="bar">
-          <h1>网页笔记</h1>
+          <h1>{t('app.name')}</h1>
           <span class="count">{total}</span>
-        </div>
-        <label class="search">
-          <Icon name="search" />
-          <input
-            type="search"
-            placeholder="搜索域名、页面或笔记内容"
-            value={query}
-            onInput={(event) => setQuery(event.currentTarget.value)}
-          />
-        </label>
-        <div class="tabs" role="group" aria-label="归类方式">
-          <button type="button" aria-pressed={view === 'site'} onClick={() => setView('site')}>
-            按域名
-          </button>
-          <button type="button" aria-pressed={view === 'page'} onClick={() => setView('page')}>
-            按页面
-          </button>
+          <LanguageSelect />
         </div>
         <SideHint />
         {notice && (
           <div class={`notice ${notice.kind}`} role="status">
             <span>{notice.text}</span>
-            <button type="button" aria-label="关闭提示" onClick={() => setNotice(null)}>
+            <button type="button" aria-label={t('common.dismiss')} onClick={() => setNotice(null)}>
               <Icon name="close" />
             </button>
           </div>
         )}
       </header>
 
-      <main>
-        {view === 'site' ? renderSites() : renderPages()}
-        {snapshot && results.length === 0 && (
-          <p class="empty">
-            {searching ? '没有找到匹配的笔记' : '还没有笔记。在网页中选中文字，再点击出现的笔形图标即可保存。'}
-          </p>
-        )}
-      </main>
+      <ChatPanel />
+
+      <section class="notes">
+        <div class="notes-tools">
+          <label class="search">
+            <Icon name="search" />
+            <input
+              type="search"
+              placeholder={t('panel.search')}
+              value={query}
+              onInput={(event) => setQuery(event.currentTarget.value)}
+            />
+          </label>
+          <div class="tabs" role="group" aria-label={t('panel.groupBy')}>
+            <button type="button" aria-pressed={view === 'site'} onClick={() => setView('site')}>
+              {t('panel.bySite')}
+            </button>
+            <button type="button" aria-pressed={view === 'page'} onClick={() => setView('page')}>
+              {t('panel.byPage')}
+            </button>
+          </div>
+        </div>
+        <main>
+          {view === 'site' ? renderSites() : renderPages()}
+          {snapshot && results.length === 0 && (
+            <p class="empty">{searching ? t('panel.noResults') : t('panel.empty')}</p>
+          )}
+        </main>
+      </section>
 
       <footer class="actions">
         <button type="button" disabled={!total} onClick={exportMarkdown}>
           <Icon name="download" /> Markdown
         </button>
         <button type="button" disabled={!snapshot} onClick={exportBackup}>
-          <Icon name="download" /> 数据备份
+          <Icon name="download" /> {t('panel.backup')}
         </button>
         <button type="button" disabled={!snapshot} onClick={() => fileInput.current?.click()}>
-          <Icon name="upload" /> 导入
+          <Icon name="upload" /> {t('panel.import')}
         </button>
         <input
           ref={fileInput}
@@ -262,4 +310,7 @@ function App() {
   );
 }
 
-render(<App />, document.getElementById('app')!);
+void initLocale().then(() => {
+  document.title = t('app.name');
+  render(<App />, document.getElementById('app')!);
+});

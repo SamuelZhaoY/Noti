@@ -37,11 +37,14 @@ export const test = base.extend<Fixtures, { port: number }>({
     await context.close();
   },
   worker: async ({ context }, use) => {
-    await use(context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker')));
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    // The tests are written against the Chinese texts, whatever language the browser uses.
+    await worker.evaluate(() => chrome.storage.sync.set({ locale: 'zh' }));
+    await use(worker);
   },
   extensionId: async ({ worker }, use) => use(new URL(worker.url()).host),
   page: async ({ context, worker: _worker }, use) => use(await context.newPage()),
-  panel: async ({ context, extensionId }, use) => {
+  panel: async ({ context, extensionId, worker: _worker }, use) => {
     const panel = await context.newPage();
     await panel.goto(`chrome-extension://${extensionId}/panel.html`);
     await use(panel);
@@ -124,6 +127,12 @@ export async function openEditor(page: Page, point: { x: number; y: number }): P
   const frame = find()!;
   await expect(frame.locator('.tiptap')).toBeFocused();
   return frame;
+}
+
+/** Closes the open note, and waits until its editor has been removed. */
+export async function closeEditor(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.frames().some((f) => f.url().includes('/editor.html'))).toBe(false);
 }
 
 export async function paste(frame: Frame, data: Record<string, string>): Promise<void> {

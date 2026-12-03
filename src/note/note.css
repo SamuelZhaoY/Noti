@@ -27,5 +27,6 @@
 .note-content .hljs-emphasis { font-style: italic; }
 .note-content .hljs-strong { font-weight: 700; }
 .note-content mark { border-radius: 2px; background: #fff59d; color: #1b1b1b; }
+.note-content [data-note="question"] { color: #f5d76e; }
 .note-content a { color: #6cc4ff; }
 .note-content hr { margin: 10px 0; border: 0; border-top: 1px solid #3a4152; }

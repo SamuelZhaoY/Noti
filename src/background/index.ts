@@ -1,5 +1,6 @@
 import * as store from '../db/store';
 import { db } from '../db/db';
+import { initLocale, onLocaleChange, t, type MessageKey } from '../i18n';
 import { toEditorSize, type EditorSize } from '../shared/editor-size';
 import {
   toPageHighlight,
@@ -26,23 +27,36 @@ const MAX_TEXT_LENGTH = 200_000;
 
 // ---- Who may do what ----
 
+// Error messages and the menu use the language the user chose.
+const localeReady = initLocale();
+onLocaleChange(() => {
+  chrome.contextMenus.update(MENU_ID, { title: t('menu.highlight') }, () => void chrome.runtime.lastError);
+});
+
 const EXTENSION_ORIGIN = new URL(chrome.runtime.getURL('')).origin;
 const isExtensionPage = (sender: Sender) => sender.origin === EXTENSION_ORIGIN;
 
-function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
+/** An error for the user, translated when it is sent: the language may still be loading. */
+class UserError extends Error {
+  constructor(readonly key: MessageKey) {
+    super(key);
+  }
+}
+
+function assert(condition: unknown, key: MessageKey): asserts condition {
+  if (!condition) throw new UserError(key);
 }
 
 /** A web page may only act on its own site's data, even if its content script is compromised. */
 function assertUrlAllowed(url: unknown, sender: Sender): asserts url is string {
-  assert(isWebUrl(url), '不支持这个页面');
-  assert(isExtensionPage(sender) || new URL(url).origin === sender.origin, '没有权限');
+  assert(isWebUrl(url), 'error.unsupportedPage');
+  assert(isExtensionPage(sender) || new URL(url).origin === sender.origin, 'error.forbidden');
 }
 
 async function assertHighlightAllowed(id: unknown, sender: Sender): Promise<void> {
-  assert(isString(id), '参数有误');
+  assert(isString(id), 'error.badRequest');
   const highlight = await db.highlights.get(id);
-  assert(highlight, '这条笔记已被删除');
+  assert(highlight, 'error.noteDeleted');
   assertUrlAllowed(highlight.pageKey, sender);
 }
 
@@ -99,7 +113,7 @@ async function refreshTabs(pageKey?: string): Promise<void> {
 
 async function reveal(highlight: Highlight): Promise<void> {
   const page = await db.pages.get(highlight.pageKey);
-  assert(page, '找不到这条笔记对应的页面');
+  assert(page, 'error.pageMissing');
   const pendingReveal: PendingReveal = {
     id: highlight.id,
     pageKey: highlight.pageKey,
@@ -137,14 +151,14 @@ const handlers: Handlers = {
   },
 
   async 'highlight:create'(draft, sender) {
-    assert(isObject(draft) && isObject(draft.page), '参数有误');
+    assert(isObject(draft) && isObject(draft.page), 'error.badRequest');
     const { page, text, anchor } = draft;
     assertUrlAllowed(page.url, sender);
-    assert(isString(page.title) && isString(page.siteName) && isString(text), '参数有误');
-    assert(isAnchor(anchor), '参数有误');
+    assert(isString(page.title) && isString(page.siteName) && isString(text), 'error.badRequest');
+    assert(isAnchor(anchor), 'error.badRequest');
     assert(
       text.length <= MAX_TEXT_LENGTH && anchor.exact.length <= MAX_TEXT_LENGTH,
-      '选中的内容太长了',
+      'error.selectionTooLong',
     );
     const highlight = await store.createHighlight(draft, await getLastColor());
     // Other tabs may be showing the same page.
@@ -153,10 +167,10 @@ const handlers: Handlers = {
   },
 
   async 'highlight:color'({ id, color }, sender) {
-    assert(COLORS.includes(color), '参数有误');
+    assert(COLORS.includes(color), 'error.badRequest');
     await assertHighlightAllowed(id, sender);
     const updated = await store.updateHighlight(id, { color });
-    assert(updated, '这条笔记已被删除');
+    assert(updated, 'error.noteDeleted');
     await chrome.storage.local.set({ lastColor: color });
     void refreshTabs(updated.pageKey);
     return null;
@@ -176,29 +190,29 @@ const handlers: Handlers = {
   },
 
   async 'panel:open'(_payload, sender) {
-    assert(sender.tab, '参数有误');
+    assert(sender.tab, 'error.badRequest');
     // Must be called synchronously: it needs the user gesture behind the message.
     await chrome.sidePanel.open({ windowId: sender.tab.windowId });
     return null;
   },
 
   async 'note:save'({ id, note, tags }, sender) {
-    assert(isExtensionPage(sender), '没有权限');
+    assert(isExtensionPage(sender), 'error.forbidden');
     const updated = await store.updateHighlight(id, { note, tags });
-    assert(updated, '这条笔记已被删除');
+    assert(updated, 'error.noteDeleted');
     return null;
   },
 
   async 'highlight:reveal'({ id }, sender) {
-    assert(isExtensionPage(sender), '没有权限');
+    assert(isExtensionPage(sender), 'error.forbidden');
     const highlight = await db.highlights.get(id);
-    assert(highlight, '这条笔记已被删除');
+    assert(highlight, 'error.noteDeleted');
     await reveal(highlight);
     return null;
   },
 
   async 'data:imported'(_payload, sender) {
-    assert(isExtensionPage(sender), '没有权限');
+    assert(isExtensionPage(sender), 'error.forbidden');
     await refreshTabs();
     return null;
   },
@@ -212,9 +226,12 @@ chrome.runtime.onMessage.addListener((message: RequestMessage, sender, sendRespo
   ) => Promise<unknown>;
   handler(message.payload, sender).then(
     (result) => sendResponse({ ok: true, result }),
-    (error: unknown) => {
+    async (error: unknown) => {
       console.error(message.type, error);
-      sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) });
+      await localeReady;
+      const text =
+        error instanceof UserError ? t(error.key) : error instanceof Error ? error.message : String(error);
+      sendResponse({ ok: false, error: text });
     },
   );
   return true; // Keeps the channel open for the asynchronous response.
@@ -230,10 +247,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 });
 
 chrome.runtime.onInstalled.addListener(async () => {
-  await chrome.contextMenus.removeAll();
+  await Promise.all([chrome.contextMenus.removeAll(), localeReady]);
   chrome.contextMenus.create({
     id: MENU_ID,
-    title: '高亮选中的文字',
+    title: t('menu.highlight'),
     contexts: ['selection'],
     documentUrlPatterns: ['http://*/*', 'https://*/*'],
   });

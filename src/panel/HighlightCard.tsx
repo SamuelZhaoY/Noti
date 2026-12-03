@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { t } from '../i18n';
 import { noteToText, renderNote } from '../note/schema';
 import { formatDateTime } from '../shared/format';
 import { request } from '../shared/messages';
@@ -40,7 +41,7 @@ export function HighlightCard({ highlight, run }: Props) {
       )}
       <footer class="card-footer">
         <time dateTime={new Date(createdAt).toISOString()}>{formatDateTime(createdAt)}</time>
-        <button type="button" title="跳转到原文" aria-label="跳转到原文" onClick={reveal}>
+        <button type="button" title={t('panel.goToSource')} aria-label={t('panel.goToSource')} onClick={reveal}>
           <Icon name="link" />
         </button>
         {confirming ? (
@@ -51,10 +52,10 @@ export function HighlightCard({ highlight, run }: Props) {
             onBlur={() => setConfirming(false)}
             onClick={() => run(() => request('highlight:delete', { id }))}
           >
-            确认删除
+            {t('common.confirmDelete')}
           </button>
         ) : (
-          <button type="button" title="删除" aria-label="删除" onClick={() => setConfirming(true)}>
+          <button type="button" title={t('common.delete')} aria-label={t('common.delete')} onClick={() => setConfirming(true)}>
             <Icon name="trash" />
           </button>
         )}

@@ -4,9 +4,16 @@ import { TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { liveQuery } from 'dexie';
 import { db } from '../db/db';
+import { initLocale, t } from '../i18n';
 import { noteExtensions, parseNote } from '../note/schema';
 import { createIcon, type IconName } from '../shared/icons';
-import { request, type EditorMessage } from '../shared/messages';
+import { markdownToHtml } from '../note/markdown';
+import {
+  request,
+  type EditorMessage,
+  type HostMessage,
+  type PanelMessage,
+} from '../shared/messages';
 import type { Highlight } from '../shared/types';
 import { CodeBlockTools } from './code-block';
 import { MarkdownPaste } from './markdown-paste';
@@ -53,18 +60,18 @@ function createFormatBar(editor: Editor): void {
   };
   const chain = () => editor.chain().focus();
 
-  add('粗体', 'B', () => chain().toggleBold().run(), () => editor.isActive('bold'), 'font-weight:700');
-  add('斜体', 'I', () => chain().toggleItalic().run(), () => editor.isActive('italic'), 'font-style:italic');
-  add('下划线', 'U', () => chain().toggleUnderline().run(), () => editor.isActive('underline'), 'text-decoration:underline');
-  add('删除线', 'S', () => chain().toggleStrike().run(), () => editor.isActive('strike'), 'text-decoration:line-through');
-  add('高亮', { icon: 'pen' }, () => chain().toggleHighlight().run(), () => editor.isActive('highlight'));
+  add(t('editor.bold'), 'B', () => chain().toggleBold().run(), () => editor.isActive('bold'), 'font-weight:700');
+  add(t('editor.italic'), 'I', () => chain().toggleItalic().run(), () => editor.isActive('italic'), 'font-style:italic');
+  add(t('editor.underline'), 'U', () => chain().toggleUnderline().run(), () => editor.isActive('underline'), 'text-decoration:underline');
+  add(t('editor.strike'), 'S', () => chain().toggleStrike().run(), () => editor.isActive('strike'), 'text-decoration:line-through');
+  add(t('editor.highlight'), { icon: 'pen' }, () => chain().toggleHighlight().run(), () => editor.isActive('highlight'));
   separate();
-  add('无序列表', { icon: 'bulletList' }, () => chain().toggleBulletList().run(), () => editor.isActive('bulletList'));
-  add('有序列表', { icon: 'orderedList' }, () => chain().toggleOrderedList().run(), () => editor.isActive('orderedList'));
-  add('代码块', { icon: 'code' }, () => chain().toggleCodeBlock().run(), () => editor.isActive('codeBlock'));
+  add(t('editor.bulletList'), { icon: 'bulletList' }, () => chain().toggleBulletList().run(), () => editor.isActive('bulletList'));
+  add(t('editor.orderedList'), { icon: 'orderedList' }, () => chain().toggleOrderedList().run(), () => editor.isActive('orderedList'));
+  add(t('editor.codeBlock'), { icon: 'code' }, () => chain().toggleCodeBlock().run(), () => editor.isActive('codeBlock'));
   separate();
-  add('标题 1', 'H1', () => chain().toggleHeading({ level: 1 }).run(), () => editor.isActive('heading', { level: 1 }));
-  add('标题 2', 'H2', () => chain().toggleHeading({ level: 2 }).run(), () => editor.isActive('heading', { level: 2 }));
+  add(t('editor.heading1'), 'H1', () => chain().toggleHeading({ level: 1 }).run(), () => editor.isActive('heading', { level: 1 }));
+  add(t('editor.heading2'), 'H2', () => chain().toggleHeading({ level: 2 }).run(), () => editor.isActive('heading', { level: 2 }));
 
   const updateAll = () => updates.forEach((update) => update());
   editor.on('transaction', updateAll);
@@ -97,7 +104,7 @@ function moveToLineEdge(view: EditorView, event: KeyboardEvent): boolean {
   return true; // Also prevents the browser's own action.
 }
 
-function startEditor(initial: Highlight): void {
+function startEditor(initial: Highlight, tabId: number | undefined): void {
   const { id } = initial;
   let dirty = false;
   let saving = 0;
@@ -114,7 +121,7 @@ function startEditor(initial: Highlight): void {
     element: element('note'),
     extensions: [
       ...noteExtensions,
-      Placeholder.configure({ placeholder: '写点笔记…（支持 Markdown）' }),
+      Placeholder.configure({ placeholder: t('editor.placeholder') }),
       MarkdownPaste,
       CodeBlockTools,
     ],
@@ -122,7 +129,7 @@ function startEditor(initial: Highlight): void {
     // MarkdownPaste already handles Markdown; these rules would process it a second time.
     enablePasteRules: false,
     editorProps: {
-      attributes: { class: 'note-content', 'aria-label': '笔记内容' },
+      attributes: { class: 'note-content', 'aria-label': t('editor.content') },
       handleKeyDown: moveToLineEdge,
     },
     onUpdate: markDirty,
@@ -153,7 +160,7 @@ function startEditor(initial: Highlight): void {
       element('status').hidden = true;
     } catch (error) {
       dirty = true; // The next edit, or closing the editor, tries again.
-      showError(`保存失败：${error instanceof Error ? error.message : String(error)}`);
+      showError(t('editor.saveFailed', { error: error instanceof Error ? error.message : String(error) }));
     } finally {
       saving--;
     }
@@ -184,7 +191,33 @@ function startEditor(initial: Highlight): void {
     saveNow();
     postToHost({ type: 'editor:close' });
   });
+  window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
+    if (event.source !== window.parent || event.origin !== hostOrigin) return;
+    // Focusing alone would not restore the cursor; the page can only ask for this.
+    if (event.data?.type === 'host:focus') editor.commands.focus();
+  });
   liveQuery(() => db.highlights.get(id)).subscribe({ next: syncFromDatabase, error: console.error });
+
+  /**
+   * Adds Markdown, such as an AI answer, after the note, with a divider between them.
+   * Saved like any other edit.
+   */
+  function append(markdown: string): void {
+    const html = markdownToHtml(markdown);
+    if (editor.isEmpty) editor.commands.setContent(html, { emitUpdate: true });
+    else editor.commands.insertContentAt(editor.state.doc.content.size, `<hr>${html}`);
+    editor.view.dom.lastElementChild?.scrollIntoView({ block: 'end' });
+  }
+
+  const panelUrl = chrome.runtime.getURL('panel.html');
+  chrome.runtime.onMessage.addListener((message: PanelMessage, sender, sendResponse) => {
+    if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(panelUrl)) return false;
+    if (message?.type !== 'editor:insert' || message.tabId !== tabId) return false;
+    if (typeof message.markdown !== 'string' || !message.markdown.trim()) return false;
+    append(message.markdown);
+    sendResponse(true);
+    return false;
+  });
 }
 
 function reportHeight(): void {
@@ -196,16 +229,19 @@ function reportHeight(): void {
 }
 
 async function main(): Promise<void> {
+  await initLocale();
+  document.title = t('overlay.note');
+  element('format').setAttribute('aria-label', t('editor.format'));
   const highlight = await db.highlights.get(decodeURIComponent(location.hash.slice(1)));
   if (!highlight) {
-    showError('这条笔记已被删除');
+    showError(t('error.noteDeleted'));
     return;
   }
   // Any site can embed this page, so a note only opens on the site it belongs to.
   if (location.ancestorOrigins.length !== 1 || hostOrigin !== new URL(highlight.pageKey).origin) {
     return;
   }
-  startEditor(highlight);
+  startEditor(highlight, (await chrome.tabs.getCurrent())?.id);
 
   const resizeObserver = new ResizeObserver(reportHeight);
   for (const target of [element('note').firstElementChild!, element('tags'), element('status')]) {
@@ -213,4 +249,4 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => showError(`无法打开笔记：${String(error)}`));
+main().catch((error: unknown) => showError(t('editor.openFailed', { error: String(error) })));

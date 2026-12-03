@@ -1,0 +1,7 @@
+{
+  "appName": { "message": "GZ Web Highlighter" },
+  "appDescription": {
+    "message": "Highlight and annotate web pages. Data stays on your device, with Markdown notes, an overview panel, import, export and AI Q&A."
+  },
+  "actionTitle": { "message": "Open notes panel" }
+}

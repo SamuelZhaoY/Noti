@@ -11,14 +11,6 @@ export const COLOR_HEX: Record<Color, string> = {
   purple: '#e1bee7',
 };
 
-export const COLOR_LABEL: Record<Color, string> = {
-  yellow: '黄色',
-  green: '绿色',
-  blue: '蓝色',
-  pink: '粉色',
-  purple: '紫色',
-};
-
 /** A note body: a Tiptap document. `null` means there is no note. */
 export type NoteDoc = JSONContent;
 

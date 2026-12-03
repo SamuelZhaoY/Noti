@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { t } from '../i18n';
 import { Icon } from './Icon';
 
 const DISMISSED_KEY = 'sideHintDismissed';
@@ -41,15 +42,15 @@ export function SideHint() {
   };
   return (
     <div class="notice info side-hint">
-      <span>想把面板放到左边？在设置中找到“侧边栏位置”，把“Chrome 面板”改为“向左”。</span>
+      <span>{t('side.text')}</span>
       <button
         type="button"
         class="side-hint-open"
         onClick={() => void chrome.tabs.create({ url: 'chrome://settings/appearance' })}
       >
-        去设置
+        {t('side.open')}
       </button>
-      <button type="button" aria-label="不再提示" title="不再提示" onClick={dismiss}>
+      <button type="button" aria-label={t('side.dismiss')} title={t('side.dismiss')} onClick={dismiss}>
         <Icon name="close" />
       </button>
     </div>

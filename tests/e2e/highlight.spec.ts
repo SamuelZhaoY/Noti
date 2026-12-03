@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import {
-  clickInOverlay, dragOver, expect, highlightText, locateInOverlay, openEditor, painted, paste,
+  clickInOverlay, closeEditor, dragOver, expect, highlightText, locateInOverlay, openEditor, painted, paste,
   readTable, test,
 } from './fixtures';
 
@@ -12,6 +12,9 @@ test('highlights a selection and restores it after a reload', async ({ page, wor
   expect(await painted(page)).toEqual([['yellow', QUOTE]]);
   expect(await locateInOverlay(page, '.pen')).toBeNull();
   expect(await page.evaluate(() => getSelection()!.isCollapsed)).toBe(true);
+  // The pen also opens the note, ready for typing.
+  const editor = page.frames().find((frame) => frame.url().includes('/editor.html'));
+  await expect(editor!.locator('.tiptap')).toBeFocused();
 
   await page.goto('/doc#section');
   await expect.poll(() => painted(page)).toEqual([['yellow', QUOTE]]);
@@ -410,10 +413,13 @@ test('remembers the size on every site, but not the position', async ({
   const other = await context.newPage();
   await other.goto(`http://127.0.0.1:${port}/other`);
   const otherPoint = await highlightText(other, '#first', 'another page');
+  await closeEditor(other); // A note that is already open keeps its size.
 
   await page.goto('/doc');
   await page.bringToFront();
   const point = await highlightText(page, '#second', QUOTE);
+  // The pen opens the note where the drag ended; compare with one opened by a click.
+  await closeEditor(page);
   await openEditor(page, point);
   const initial = await windowBox(page);
 

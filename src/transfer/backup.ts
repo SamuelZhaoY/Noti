@@ -1,4 +1,5 @@
 import type { Snapshot } from '../db/store';
+import { t } from '../i18n';
 import { parseNote } from '../note/schema';
 import { COLORS, type Highlight, type Page, type Tombstone } from '../shared/types';
 import { isWebUrl } from '../shared/url';
@@ -17,7 +18,7 @@ export function toBackup(snapshot: Snapshot, now = Date.now()): string {
 }
 
 function check(condition: boolean, where: string): asserts condition {
-  if (!condition) throw new Error(`备份文件内容有误：${where}`);
+  if (!condition) throw new Error(t('backup.invalid', { where }));
 }
 
 // Also keeps timestamps within the range that Date can represent.
@@ -84,13 +85,13 @@ export function parseBackup(content: string): Snapshot {
   try {
     raw = JSON.parse(content);
   } catch {
-    throw new Error('无法读取：这不是有效的 JSON 文件');
+    throw new Error(t('backup.notJson'));
   }
   if (!isObject(raw) || raw.format !== FORMAT) {
-    throw new Error('无法读取：这不是本插件导出的备份文件');
+    throw new Error(t('backup.notOurs'));
   }
   if (raw.version !== VERSION) {
-    throw new Error(`不支持的备份版本（${String(raw.version)}），请先更新插件`);
+    throw new Error(t('backup.version', { version: String(raw.version) }));
   }
   const { pages, highlights, tombstones } = raw;
   check(Array.isArray(pages), 'pages');

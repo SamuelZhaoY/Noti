@@ -2,8 +2,9 @@ import {
   DEFAULT_EDITOR_SIZE, EDITOR_HEIGHT, EDITOR_WIDTH, type EditorSize,
 } from '../shared/editor-size';
 import { createIcon, type IconName } from '../shared/icons';
-import type { EditorMessage } from '../shared/messages';
-import { COLORS, COLOR_HEX, COLOR_LABEL, type Color } from '../shared/types';
+import type { EditorMessage, HostMessage } from '../shared/messages';
+import { t } from '../i18n';
+import { COLORS, COLOR_HEX, type Color } from '../shared/types';
 
 const MARGIN = 8;
 const GAP = 6;
@@ -180,7 +181,7 @@ export class Overlay {
     sheet.replaceSync(STYLES);
     this.root.adoptedStyleSheets = [sheet];
 
-    this.pen = createButton('pen', '高亮并保存', () => {
+    this.pen = createButton('pen', t('overlay.pen'), () => {
       const action = this.onPenClick;
       this.hidePen();
       action?.();
@@ -249,9 +250,9 @@ export class Overlay {
     noteWindow.className = 'layer window';
     const bar = document.createElement('div');
     bar.className = 'bar';
-    bar.title = '拖动可移动位置，双击恢复默认大小和位置';
+    bar.title = t('overlay.drag');
     const frame = document.createElement('iframe');
-    frame.title = '笔记';
+    frame.title = t('overlay.note');
     frame.src = `${chrome.runtime.getURL('editor.html')}#${encodeURIComponent(id)}`;
     frame.addEventListener('load', () => frame.focus());
 
@@ -348,7 +349,7 @@ export class Overlay {
     const handles = RESIZE_HANDLES.map((name) => {
       const handle = document.createElement('div');
       handle.className = `handle handle-${name}`;
-      handle.title = '拖动调整大小';
+      handle.title = t('overlay.resize');
       const fromLeft = name.endsWith('left');
       const fromRight = name.endsWith('right');
       const fromBottom = name.startsWith('bottom');
@@ -397,6 +398,14 @@ export class Overlay {
     place();
   }
 
+  /** Gives the focus back to the editor, where the user left the cursor. */
+  focusNote(): void {
+    if (!this.note) return;
+    const { frame } = this.note;
+    frame.focus();
+    frame.contentWindow?.postMessage({ type: 'host:focus' } satisfies HostMessage, this.extensionOrigin);
+  }
+
   setNoteColor(color: Color): void {
     this.note?.setColor(color);
   }
@@ -435,8 +444,8 @@ export class Overlay {
       const button = document.createElement('button');
       const swatch = document.createElement('span');
       button.type = 'button';
-      button.title = COLOR_LABEL[option];
-      button.setAttribute('aria-label', COLOR_LABEL[option]);
+      button.title = t(`color.${option}`);
+      button.setAttribute('aria-label', t(`color.${option}`));
       swatch.className = 'swatch';
       swatch.style.background = COLOR_HEX[option];
       button.append(swatch);
@@ -460,13 +469,13 @@ export class Overlay {
     };
     update();
 
-    const remove = createButton('trash', '删除', actions.onDelete);
+    const remove = createButton('trash', t('common.delete'), actions.onDelete);
     remove.classList.add('delete');
     toolbar.append(
-      createButton('panel', '打开笔记汇总', actions.onOpenPanel),
+      createButton('panel', t('overlay.openPanel'), actions.onOpenPanel),
       palette,
-      createButton('copy', '复制文字', actions.onCopy),
-      createButton('quote', '复制为 Markdown 引用', actions.onCopyQuote),
+      createButton('copy', t('overlay.copy'), actions.onCopy),
+      createButton('quote', t('overlay.copyQuote'), actions.onCopyQuote),
       remove,
     );
     return {

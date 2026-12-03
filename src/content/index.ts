@@ -1,3 +1,4 @@
+import { initLocale, locale, onLocaleChange, t } from '../i18n';
 import { request, type TabMessage } from '../shared/messages';
 import type { Color, PageHighlight, PageMeta } from '../shared/types';
 import { toPageKey } from '../shared/url';
@@ -161,7 +162,7 @@ function start(): void {
     cancelReveal();
     const timer = window.setTimeout(() => {
       reveal = null;
-      overlay.showToast('没有找到原文，页面内容可能已经改变');
+      overlay.showToast(t('content.anchorLost'));
     }, REVEAL_TIMEOUT_MS);
     reveal = { id, timer };
     tryReveal();
@@ -205,22 +206,27 @@ function start(): void {
     return { url: location.href, title: document.title.trim(), siteName: siteName ?? '' };
   }
 
-  async function createHighlight({ range, text }: { range: Range; text: string }): Promise<void> {
+  /** Returns the new highlight, or the one that already covers the same text. */
+  async function createHighlight(
+    { range, text }: { range: Range; text: string },
+  ): Promise<Item | undefined> {
     const anchor = document.body && describeRange(buildTextModel(document.body), range);
-    if (!anchor) throw new Error('这段内容暂不支持高亮');
+    if (!anchor) throw new Error(t('content.unsupported'));
 
-    const isDuplicate = [...items.values()].some(({ highlight: { anchor: other } }) =>
+    let item = [...items.values()].find(({ highlight: { anchor: other } }) =>
       other.exact === anchor.exact && other.start === anchor.start);
-    if (!isDuplicate) {
+    if (!item) {
       const highlight = await request('highlight:create', { page: readPageMeta(), text, anchor });
-      if (signal.aborted) return;
+      if (signal.aborted) return undefined;
       if (highlight.pageKey === pageKey) {
-        items.set(highlight.id, { highlight, ranges: null });
+        item = { highlight, ranges: null };
+        items.set(highlight.id, item);
         updateObserver();
         anchorItems();
       }
     }
     getSelection()?.removeAllRanges();
+    return item;
   }
 
   function showPenAt(event: MouseEvent): void {
@@ -231,7 +237,11 @@ function start(): void {
       const selected = readSelection();
       if (signal.aborted || !selected) return;
       overlay.showPen(clientX, clientY, () => boundsOf([selected.range]), () => {
-        void attempt(() => createHighlight(selected));
+        void attempt(async () => {
+          const item = await createHighlight(selected);
+          // The pen looks like an edit button, so it also opens the note.
+          if (item && items.get(item.highlight.id) === item) openNote(item, clientX);
+        });
       });
     });
   }
@@ -254,7 +264,7 @@ function start(): void {
     const copy = (value: string) =>
       attempt(async () => {
         await copyText(value);
-        overlay.showToast('已复制');
+        overlay.showToast(t('content.copied'));
       });
 
     overlay.openNote(id, highlight.color, x, locate, {
@@ -297,6 +307,7 @@ function start(): void {
       event.stopImmediatePropagation();
     }
     if (item.highlight.id !== overlay.openNoteId) openNote(item, event.clientX);
+    else overlay.focusNote(); // The click took the focus away from the editor.
   }
 
   // ---- Wiring ----
@@ -310,13 +321,13 @@ function start(): void {
         startReveal(message.id);
         break;
       case 'tab:frame-unsupported':
-        overlay.showToast('暂不支持高亮内嵌框架（iframe）里的内容');
+        overlay.showToast(t('content.frameUnsupported'));
         break;
       case 'tab:highlight-selection': {
         overlay.hidePen();
         const selected = readSelection();
         if (selected) void attempt(() => createHighlight(selected));
-        else overlay.showToast('这段内容暂不支持高亮');
+        else overlay.showToast(t('content.unsupported'));
         break;
       }
     }
@@ -354,4 +365,13 @@ function start(): void {
   void attempt(load);
 }
 
-start();
+// The overlay's labels are set as it is built, so a new language rebuilds it.
+void initLocale().then(() => {
+  let shown = locale();
+  start();
+  onLocaleChange(() => {
+    if (locale() === shown) return;
+    shown = locale();
+    start();
+  });
+});

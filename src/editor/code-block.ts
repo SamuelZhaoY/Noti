@@ -2,6 +2,7 @@ import { Extension } from '@tiptap/core';
 import type { Node } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView, type NodeView } from '@tiptap/pm/view';
+import { t } from '../i18n';
 import { highlightCode, LANGUAGES, resolveLanguage, type CodeToken } from '../note/languages';
 
 const CODE_BLOCK = 'codeBlock';
@@ -21,10 +22,10 @@ class CodeBlockView implements NodeView {
     pre.append(this.contentDOM);
     this.dom.className = 'code-block';
     this.select.contentEditable = 'false';
-    this.select.title = '代码语言';
-    this.select.setAttribute('aria-label', '代码语言');
+    this.select.title = t('editor.language');
+    this.select.setAttribute('aria-label', t('editor.language'));
     this.select.append(
-      new Option('纯文本', ''),
+      new Option(t('editor.plainText'), ''),
       ...LANGUAGES.map(({ id, label }) => new Option(label, id)),
     );
     this.select.addEventListener('change', () => {

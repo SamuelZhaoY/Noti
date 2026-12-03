@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { createIcon } from '../shared/icons';
 
 /** A tag input: Enter or a comma adds a tag; Backspace in the empty input removes the last. */
@@ -9,8 +10,8 @@ export class TagInput {
     private readonly container: HTMLElement,
     private readonly onChange: () => void,
   ) {
-    this.input.placeholder = '标签';
-    this.input.setAttribute('aria-label', '添加标签');
+    this.input.placeholder = t('editor.tags');
+    this.input.setAttribute('aria-label', t('editor.addTag'));
     this.input.addEventListener('keydown', (event) => {
       if (event.isComposing) return; // Enter is confirming input-method text.
       if (event.key === 'Enter') {
@@ -44,13 +45,13 @@ export class TagInput {
       chip.className = 'tag';
       chip.textContent = tag;
       remove.type = 'button';
-      remove.setAttribute('aria-label', `移除标签 ${tag}`);
+      remove.setAttribute('aria-label', t('editor.removeTag', { tag }));
       remove.append(createIcon('close'));
-      remove.addEventListener('click', () => this.update(this.tags.filter((t) => t !== tag)));
+      remove.addEventListener('click', () => this.update(this.tags.filter((other) => other !== tag)));
       chip.append(remove);
       this.input.before(chip);
     }
-    this.input.placeholder = tags.length ? '' : '标签';
+    this.input.placeholder = tags.length ? '' : t('editor.tags');
   }
 
   /** Turns whatever has been typed into tags. */

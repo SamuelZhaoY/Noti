@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 /** Must be called directly from a click handler. */
 export async function copyText(text: string): Promise<void> {
   if (navigator.clipboard) {
@@ -12,7 +14,7 @@ export async function copyText(text: string): Promise<void> {
   };
   window.addEventListener('copy', onCopy, { capture: true });
   try {
-    if (!document.execCommand('copy')) throw new Error('浏览器拒绝了复制操作');
+    if (!document.execCommand('copy')) throw new Error(t('content.copyRefused'));
   } finally {
     window.removeEventListener('copy', onCopy, { capture: true });
   }

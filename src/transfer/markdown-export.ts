@@ -1,4 +1,5 @@
 import type { Snapshot } from '../db/store';
+import { t } from '../i18n';
 import { escapeMarkdown, noteToMarkdown } from '../note/markdown';
 import type { Highlight } from '../shared/types';
 import { formatDateTime } from '../shared/format';
@@ -17,16 +18,19 @@ function renderHighlight(highlight: Highlight, url: string): string {
     .join('\n');
   const parts = [quote];
   if (highlight.note) parts.push(noteToMarkdown(highlight.note));
-  if (highlight.tags.length) parts.push(`标签：${highlight.tags.map(oneLine).join('、')}`);
-  parts.push(`${formatDateTime(highlight.createdAt)} · ${link('查看原文', url)}`);
+  if (highlight.tags.length) parts.push(t('export.tags', { tags: highlight.tags.map(oneLine).join(t('export.tagSeparator')) }));
+  parts.push(`${formatDateTime(highlight.createdAt)} · ${link(t('export.viewSource'), url)}`);
   return parts.join('\n\n');
 }
 
 export function toMarkdown({ pages, highlights }: Snapshot, now = Date.now()): string {
   const sites = groupBySite(groupByPage(pages, highlights));
-  const blocks = ['# 网页笔记', `导出时间：${formatDateTime(now)} · 共 ${highlights.length} 条`];
+  const blocks = [
+    `# ${t('export.title')}`,
+    t('export.summary', { time: formatDateTime(now), count: highlights.length }),
+  ];
   for (const site of sites) {
-    const suffix = site.name === site.host ? '' : `（${site.host}）`;
+    const suffix = site.name === site.host ? '' : t('export.siteHost', { host: site.host });
     blocks.push(`## ${oneLine(site.name)}${suffix}`);
     for (const { page, highlights: items } of site.pages) {
       blocks.push(`### ${link(oneLine(page.title || page.url), page.url)}`);

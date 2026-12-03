@@ -17,8 +17,8 @@ const LABELS: Record<string, string> = {
   diff: 'Diff', dockerfile: 'Dockerfile', go: 'Go', graphql: 'GraphQL', ini: 'INI / TOML',
   java: 'Java', javascript: 'JavaScript', json: 'JSON', kotlin: 'Kotlin', less: 'Less', lua: 'Lua',
   makefile: 'Makefile', markdown: 'Markdown', objectivec: 'Objective-C', perl: 'Perl', php: 'PHP',
-  'php-template': 'PHP 模板', powershell: 'PowerShell', python: 'Python', 'python-repl': 'Python REPL',
-  r: 'R', ruby: 'Ruby', rust: 'Rust', scss: 'SCSS', shell: 'Shell 会话', sql: 'SQL', swift: 'Swift',
+  'php-template': 'PHP Template', powershell: 'PowerShell', python: 'Python', 'python-repl': 'Python REPL',
+  r: 'R', ruby: 'Ruby', rust: 'Rust', scss: 'SCSS', shell: 'Shell Session', sql: 'SQL', swift: 'Swift',
   typescript: 'TypeScript', vbnet: 'VB.NET', wasm: 'WebAssembly', xml: 'HTML / XML', yaml: 'YAML',
 };
 
