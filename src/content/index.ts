@@ -74,6 +74,7 @@ function start(): void {
     const result = await request('page:load', { url });
     if (signal.aborted || requestId !== loadCount || toPageKey(url) !== pageKey) return;
 
+    overlay.setEditorSize(result.editorSize);
     const previous = new Map(items);
     items.clear();
     for (const highlight of result.highlights) {
@@ -258,6 +259,7 @@ function start(): void {
 
     overlay.openNote(id, highlight.color, x, locate, {
       onOpenPanel: () => void attempt(() => request('panel:open', null)),
+      onResize: (size) => void attempt(() => request('editor:size', size)),
       onColor: (color: Color) =>
         void attempt(async () => {
           await request('highlight:color', { id, color });

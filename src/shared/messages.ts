@@ -1,12 +1,17 @@
+import type { EditorSize } from './editor-size';
 import type { Color, Highlight, HighlightDraft, NoteDoc, PageHighlight } from './types';
 
 /** Requests handled by the service worker, mapped to their results. */
 export interface Requests {
   // From web pages (and the extension's own pages):
-  'page:load': { payload: { url: string }; result: { highlights: PageHighlight[]; revealId: string | null } };
+  'page:load': {
+    payload: { url: string };
+    result: { highlights: PageHighlight[]; revealId: string | null; editorSize: EditorSize };
+  };
   'highlight:create': { payload: HighlightDraft; result: PageHighlight };
   'highlight:color': { payload: { id: string; color: Color }; result: null };
   'highlight:delete': { payload: { id: string }; result: null };
+  'editor:size': { payload: EditorSize; result: null };
   'panel:open': { payload: null; result: null };
   // Only from the extension's own pages:
   'note:save': { payload: { id: string; note: NoteDoc | null; tags: string[] }; result: null };

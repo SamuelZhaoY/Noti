@@ -1,11 +1,14 @@
 import { Editor } from '@tiptap/core';
 import { Placeholder } from '@tiptap/extensions';
+import { TextSelection } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import { liveQuery } from 'dexie';
 import { db } from '../db/db';
 import { noteExtensions, parseNote } from '../note/schema';
 import { createIcon, type IconName } from '../shared/icons';
 import { request, type EditorMessage } from '../shared/messages';
 import type { Highlight } from '../shared/types';
+import { CodeBlockTools } from './code-block';
 import { MarkdownPaste } from './markdown-paste';
 import { TagInput } from './tags';
 
@@ -68,6 +71,32 @@ function createFormatBar(editor: Editor): void {
   updateAll();
 }
 
+/**
+ * Home and End go to the start and end of the line, and Shift selects up to there. On macOS
+ * they would scroll instead, and editor.css keeps that scrolling away from the web page.
+ */
+function moveToLineEdge(view: EditorView, event: KeyboardEvent): boolean {
+  if (event.key !== 'Home' && event.key !== 'End') return false;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return false;
+  const selection = getSelection();
+  if (!selection?.focusNode) return false;
+  // Only the browser knows where the lines wrap.
+  selection.modify(
+    event.shiftKey ? 'extend' : 'move',
+    event.key === 'Home' ? 'backward' : 'forward',
+    'lineboundary',
+  );
+  // ProseMirror would notice the change a little later, and until then it would insert
+  // typed text at the old position.
+  const { doc, tr, selection: current } = view.state;
+  const head = view.posAtDOM(selection.focusNode, selection.focusOffset);
+  const anchor = event.shiftKey ? current.anchor : head;
+  view.dispatch(
+    tr.setSelection(TextSelection.between(doc.resolve(anchor), doc.resolve(head))).scrollIntoView(),
+  );
+  return true; // Also prevents the browser's own action.
+}
+
 function startEditor(initial: Highlight): void {
   const { id } = initial;
   let dirty = false;
@@ -87,15 +116,25 @@ function startEditor(initial: Highlight): void {
       ...noteExtensions,
       Placeholder.configure({ placeholder: '写点笔记…（支持 Markdown）' }),
       MarkdownPaste,
+      CodeBlockTools,
     ],
     content: initial.note,
     // MarkdownPaste already handles Markdown; these rules would process it a second time.
     enablePasteRules: false,
-    editorProps: { attributes: { class: 'note-content', 'aria-label': '笔记内容' } },
+    editorProps: {
+      attributes: { class: 'note-content', 'aria-label': '笔记内容' },
+      handleKeyDown: moveToLineEdge,
+    },
     onUpdate: markDirty,
   });
   createFormatBar(editor);
   editor.commands.focus('end');
+  // In a tall window, there is empty space below the text.
+  element('note').addEventListener('mousedown', (event) => {
+    if (event.target !== event.currentTarget) return;
+    event.preventDefault();
+    editor.commands.focus('end');
+  });
 
   /**
    * Every edit is sent right away, without delaying or combining saves: a message sent while

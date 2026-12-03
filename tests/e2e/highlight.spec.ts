@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import {
   clickInOverlay, dragOver, expect, highlightText, locateInOverlay, openEditor, painted, paste,
   readTable, test,
@@ -282,4 +283,317 @@ test('injecting the content script again replaces the first copy', async ({ page
   await highlightText(page, '#first', 'Dictionaries preserve');
   expect(await page.locator('gz-highlighter').count()).toBe(1);
   expect(await readTable(worker, 'highlights')).toHaveLength(2);
+});
+
+/** The note window's position and size. */
+async function windowBox(page: Page) {
+  const box = (await locateInOverlay(page, '.window:not([hidden])'))!;
+  const { left, top, right, bottom } = box;
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+async function dragInOverlay(page: Page, selector: string, dx: number, dy: number) {
+  const { x, y } = (await locateInOverlay(page, selector))!;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 10 });
+  await page.mouse.up();
+}
+
+test('resizes the note window from its edges and corners', async ({ page }) => {
+  await page.goto('/doc');
+  const editor = await openEditor(page, await highlightText(page, '#second', QUOTE));
+  const initial = await windowBox(page);
+  expect(initial.width).toBe(340);
+  const toolbarTop = (await locateInOverlay(page, '.toolbar'))!.top;
+
+  await dragInOverlay(page, '.handle-right', 200, 0);
+  expect(await windowBox(page)).toEqual({ ...initial, width: 540 });
+
+  // Inwards, so the pointer travels across the editor's iframe.
+  await dragInOverlay(page, '.handle-right', -120, 0);
+  expect(await windowBox(page)).toEqual({ ...initial, width: 420 });
+
+  await dragInOverlay(page, '.handle-left', -60, 0);
+  expect(await windowBox(page)).toEqual({ ...initial, left: initial.left - 60, width: 480 });
+
+  await dragInOverlay(page, '.handle-bottom', 0, 150);
+  const taller = { ...initial, left: initial.left - 60, width: 480, height: initial.height + 150 };
+  expect(await windowBox(page)).toEqual(taller);
+
+  await dragInOverlay(page, '.handle-bottom-right', 50, -40);
+  expect(await windowBox(page)).toEqual({ ...taller, width: 530, height: taller.height - 40 });
+
+  await dragInOverlay(page, '.handle-bottom-left', 30, 20);
+  expect(await windowBox(page)).toEqual({
+    ...taller, left: taller.left + 30, width: 500, height: taller.height - 20,
+  });
+
+  // Resizing does not make the toolbar jump over the highlighted text.
+  expect((await locateInOverlay(page, '.toolbar'))!.top).toBe(toolbarTop);
+
+  // The editor uses all the space: the format buttons are at the bottom, and clicking the
+  // empty space below the text goes on editing.
+  const format = (await editor.locator('#format').boundingBox())!;
+  const current = await windowBox(page);
+  expect(Math.round(format.y + format.height)).toBe(Math.round(current.top + current.height));
+  await page.keyboard.type('still typing');
+  await page.mouse.click(current.left + 200, format.y - 10);
+  await page.keyboard.type('!');
+  await expect(editor.locator('.tiptap')).toHaveText('still typing!');
+
+  // Nothing on the page was selected.
+  expect(await page.evaluate(() => String(getSelection()))).toBe('');
+  expect(await locateInOverlay(page, '.pen')).toBeNull();
+
+  // Stops at the minimum size, and at the edges of the screen.
+  await dragInOverlay(page, '.handle-bottom-right', -900, -900);
+  expect(await windowBox(page)).toMatchObject({ width: 320, height: 160 });
+  await dragInOverlay(page, '.handle-bottom-right', 2000, 2000);
+  const largest = await windowBox(page);
+  expect(largest.left + largest.width).toBe(1000 - 8);
+  expect(largest.top + largest.height).toBe(800 - 8);
+});
+
+test('moves the note window, which then stays in place while the page scrolls', async ({ page }) => {
+  await page.goto('/doc');
+  const editor = await openEditor(page, await highlightText(page, '#second', QUOTE));
+  const initial = await windowBox(page);
+  const offsetToToolbar = async () =>
+    (await windowBox(page)).top - (await locateInOverlay(page, '.toolbar'))!.bottom;
+
+  // Until it is moved, the window follows the text.
+  await page.evaluate(() => window.scrollTo(0, 50));
+  await expect.poll(() => windowBox(page)).toEqual({ ...initial, top: initial.top - 50 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(() => windowBox(page)).toEqual(initial);
+
+  // Downwards, so the pointer travels across the editor's iframe.
+  await dragInOverlay(page, '.bar', 250, 120);
+  const moved = { ...initial, left: initial.left + 250, top: initial.top + 120 };
+  expect(await windowBox(page)).toEqual(moved);
+  expect(await offsetToToolbar()).toBe(6);
+  expect((await locateInOverlay(page, '.toolbar'))!.left).toBe(moved.left);
+
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await page.waitForTimeout(200);
+  expect(await windowBox(page)).toEqual(moved);
+  await page.evaluate(() => window.scrollTo(0, 0));
+
+  await expect(editor.locator('.tiptap')).toBeFocused();
+  await page.keyboard.type('moved');
+  await expect(editor.locator('.tiptap')).toHaveText('moved');
+
+  // It cannot leave the screen, and the toolbar stays visible.
+  await dragInOverlay(page, '.bar', -3000, -3000);
+  expect(await windowBox(page)).toMatchObject({ left: 8, top: 8 + 36 + 6 });
+  expect((await locateInOverlay(page, '.toolbar'))!.top).toBe(8);
+  await dragInOverlay(page, '.bar', 3000, 3000);
+  const corner = await windowBox(page);
+  expect([corner.left + corner.width, corner.top + corner.height]).toEqual([992, 792]);
+
+  // A double click puts everything back.
+  await dragInOverlay(page, '.bar', -200, -300);
+  await dragInOverlay(page, '.handle-bottom-right', 100, 100);
+  const bar = (await locateInOverlay(page, '.bar'))!;
+  await page.mouse.dblclick(bar.x, bar.y);
+  await expect.poll(() => windowBox(page)).toEqual(initial);
+});
+
+test('remembers the size on every site, but not the position', async ({
+  context, page, worker, port,
+}) => {
+  const savedSize = () =>
+    worker.evaluate(async () => (await chrome.storage.local.get('editorSize')).editorSize);
+
+  // A second site is already open, and must use the new size without being reloaded.
+  const other = await context.newPage();
+  await other.goto(`http://127.0.0.1:${port}/other`);
+  const otherPoint = await highlightText(other, '#first', 'another page');
+
+  await page.goto('/doc');
+  await page.bringToFront();
+  const point = await highlightText(page, '#second', QUOTE);
+  await openEditor(page, point);
+  const initial = await windowBox(page);
+
+  // Neither a click on a handle nor moving the window changes the size.
+  await dragInOverlay(page, '.handle-right', 0, 0);
+  await dragInOverlay(page, '.bar', 200, 100);
+  expect(await savedSize()).toBeUndefined();
+
+  // Changing only the width leaves the height automatic.
+  await dragInOverlay(page, '.handle-right', 60, 0);
+  await expect.poll(savedSize).toEqual({ width: 400, height: null });
+  await dragInOverlay(page, '.handle-bottom-right', 60, 100);
+  const size = { width: 460, height: initial.height + 100 };
+  await expect.poll(savedSize).toEqual(size);
+
+  await openEditor(other, otherPoint);
+  expect(await windowBox(other)).toMatchObject(size);
+
+  await page.bringToFront();
+  await page.reload();
+  await expect.poll(() => painted(page)).toHaveLength(1);
+  await openEditor(page, point);
+  expect(await windowBox(page)).toEqual({ ...initial, ...size });
+
+  // A small browser window limits the size for now, but does not change the saved one.
+  await page.setViewportSize({ width: 400, height: 250 });
+  await expect.poll(() => windowBox(page)).toEqual({ left: 8, top: 50, width: 384, height: 192 });
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect.poll(() => windowBox(page)).toMatchObject(size);
+  expect(await savedSize()).toEqual(size);
+});
+
+test('pages that are already open keep working after the extension is refreshed', async ({
+  context, page, extensionId, worker: _worker,
+}) => {
+  await page.goto('/doc');
+  const point = await highlightText(page, '#second', QUOTE);
+
+  // Uses the same button as a user, because chrome.runtime.reload() does not start an
+  // extension again that was loaded from the command line.
+  const extensions = await context.newPage();
+  await extensions.goto('chrome://extensions');
+  await extensions.evaluate(() =>
+    (chrome as any).developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
+  const restarted = context.waitForEvent('serviceworker');
+  await extensions.locator(`extensions-item#${extensionId} #dev-reload-button`).click();
+  await restarted;
+
+  // The old copy removes its element, and the new one adds its own when it needs it.
+  await expect.poll(() => page.locator('gz-highlighter').count()).toBe(0);
+  await expect.poll(() => painted(page)).toEqual([['yellow', QUOTE]]);
+  await openEditor(page, point);
+  expect(await page.locator('gz-highlighter').count()).toBe(1);
+});
+
+test('a code block has a language menu, with colors in the editor and the panel', async ({
+  page, panel, worker,
+}) => {
+  await page.goto('/doc');
+  const point = await highlightText(page, '#second', QUOTE);
+  let editor = await openEditor(page, point);
+  const content = editor.locator('.tiptap');
+  const menu = editor.getByRole('combobox', { name: '代码语言' });
+  const savedLanguage = async () =>
+    (await readTable(worker, 'highlights'))[0].note?.content
+      .find((node: any) => node.type === 'codeBlock')?.attrs.language;
+
+  // Not guessed: code without a language stays plain.
+  await paste(editor, { 'text/plain': '```\nconst a = 1\n```\n\nafter' });
+  await expect(menu).toHaveValue('');
+  await expect(content.locator('pre span')).toHaveCount(0);
+
+  // The colors must also update when the cursor is outside the code block.
+  await content.getByText('after').click();
+  await menu.selectOption({ label: 'JavaScript' });
+  await expect(content.locator('.hljs-keyword')).toHaveText('const');
+  await expect(content).toBeFocused();
+  await expect.poll(savedLanguage).toBe('javascript');
+
+  // Typing in the code updates the colors.
+  await content.locator('pre code').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('; let b');
+  await expect(content.locator('.hljs-keyword')).toHaveText(['const', 'let']);
+  await expect(content.locator('pre code')).toHaveText('const a = 1; let b');
+
+  await expect(panel.locator('.card-note pre')).toHaveAttribute('data-language', 'JavaScript');
+  await expect(panel.locator('.card-note .hljs-keyword')).toHaveText(['const', 'let']);
+
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.frames().length).toBe(1);
+  editor = await openEditor(page, point);
+  await expect(editor.getByRole('combobox', { name: '代码语言' })).toHaveValue('javascript');
+  await editor.getByRole('combobox', { name: '代码语言' }).selectOption({ label: '纯文本' });
+  await expect(editor.locator('.tiptap pre span')).toHaveCount(0);
+  await expect.poll(savedLanguage).toBeNull();
+});
+
+test('the language menu recognizes short names and keeps unknown languages', async ({ page }) => {
+  await page.goto('/doc');
+  const editor = await openEditor(page, await highlightText(page, '#second', QUOTE));
+  await paste(editor, { 'text/plain': '```py\nimport os\n```\n\n```mermaid\ngraph TD\n```' });
+  const menus = editor.getByRole('combobox', { name: '代码语言' });
+  await expect(menus).toHaveCount(2);
+  await expect(menus.nth(0)).toHaveValue('python');
+  await expect(menus.nth(1)).toHaveValue('mermaid');
+  await expect(editor.locator('.hljs-keyword')).toHaveText(['import']);
+});
+
+test('pastes from VS Code according to the language and length', async ({ page }) => {
+  await page.goto('/doc');
+  const editor = await openEditor(page, await highlightText(page, '#second', QUOTE));
+  const content = editor.locator('.tiptap');
+  const pasteFromVSCode = (mode: string, text: string) =>
+    paste(editor, {
+      'text/plain': text,
+      'text/html': `<div style="color:#fff"><span>${text}</span></div>`,
+      'vscode-editor-data': JSON.stringify({ version: 1, mode }),
+    });
+  const clear = async () => {
+    await content.press('ControlOrMeta+a');
+    await content.press('Backspace');
+    await content.press('Backspace');
+    await expect(content.locator('pre, h1, strong')).toHaveCount(0);
+  };
+
+  await pasteFromVSCode('python', '# a comment\nimport os');
+  await expect(content.locator('h1')).toHaveCount(0);
+  await expect(content.locator('pre code')).toHaveText('# a comment\nimport os');
+  await expect(editor.getByRole('combobox', { name: '代码语言' })).toHaveValue('python');
+  await clear();
+
+  await page.keyboard.type('call ');
+  await pasteFromVSCode('python', 'my_function');
+  await expect(content.locator('pre')).toHaveCount(0);
+  await expect(content.locator('p').first()).toHaveText('call my_function');
+  await clear();
+
+  await pasteFromVSCode('markdown', '# Title\n\n**bold**');
+  await expect(content.locator('h1')).toHaveText('Title');
+  await expect(content.locator('strong')).toHaveText('bold');
+});
+
+test('scrolling in the editor does not scroll the page behind it', async ({ page }) => {
+  await page.goto('/doc');
+  const editor = await openEditor(page, await highlightText(page, '#second', QUOTE));
+  await page.keyboard.type('short note');
+  const box = (await editor.locator('.tiptap').boundingBox())!;
+  await page.mouse.move(box.x + 40, box.y + 20);
+  await page.mouse.wheel(0, 400);
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('End');
+  await page.waitForTimeout(800); // Scrolling is animated.
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+test('Home and End move within the line, and Shift selects', async ({ page }) => {
+  await page.goto('/doc');
+  const editor = await openEditor(page, await highlightText(page, '#second', QUOTE));
+  const content = editor.locator('.tiptap');
+  await paste(editor, { 'text/plain': '```js\nlet a\nlet b\n```\n\nafter' });
+  const code = content.locator('pre code');
+
+  // On the first of two lines, so moving to the edge of the whole block would be noticed.
+  await code.click({ position: { x: 12, y: 8 } });
+  await page.keyboard.press('End');
+  await page.keyboard.type('1');
+  await page.keyboard.press('Home');
+  await page.keyboard.type('/**/');
+  await expect(code).toHaveText('/**/let a1\nlet b');
+
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.type('x');
+  await expect(code).toHaveText('/**/x\nlet b');
+
+  await content.getByText('after').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.type('<');
+  await page.keyboard.press('End');
+  await page.keyboard.type('>');
+  await expect(content.getByText('<after>')).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
 });

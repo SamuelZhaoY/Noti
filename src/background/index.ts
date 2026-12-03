@@ -1,5 +1,6 @@
 import * as store from '../db/store';
 import { db } from '../db/db';
+import { toEditorSize, type EditorSize } from '../shared/editor-size';
 import {
   toPageHighlight,
   type RequestMessage,
@@ -50,6 +51,11 @@ async function assertHighlightAllowed(id: unknown, sender: Sender): Promise<void
 async function getLastColor(): Promise<Color> {
   const { lastColor } = await chrome.storage.local.get('lastColor');
   return COLORS.find((color) => color === lastColor) ?? COLORS[0];
+}
+
+async function getEditorSize(): Promise<EditorSize> {
+  const { editorSize } = await chrome.storage.local.get('editorSize');
+  return toEditorSize(editorSize);
 }
 
 interface PendingReveal {
@@ -126,6 +132,7 @@ const handlers: Handlers = {
     return {
       highlights: highlights.map(toPageHighlight),
       revealId: await takePendingReveal(pageKey),
+      editorSize: await getEditorSize(),
     };
   },
 
@@ -159,6 +166,12 @@ const handlers: Handlers = {
     await assertHighlightAllowed(id, sender);
     const deleted = await store.deleteHighlight(id);
     if (deleted) void refreshTabs(deleted.pageKey);
+    return null;
+  },
+
+  async 'editor:size'(size) {
+    await chrome.storage.local.set({ editorSize: toEditorSize(size) });
+    void refreshTabs(); // Every open page should use the new size.
     return null;
   },
 

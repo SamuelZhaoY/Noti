@@ -1,3 +1,6 @@
+import {
+  DEFAULT_EDITOR_SIZE, EDITOR_HEIGHT, EDITOR_WIDTH, type EditorSize,
+} from '../shared/editor-size';
 import { createIcon, type IconName } from '../shared/icons';
 import type { EditorMessage } from '../shared/messages';
 import { COLORS, COLOR_HEX, COLOR_LABEL, type Color } from '../shared/types';
@@ -6,9 +9,12 @@ const MARGIN = 8;
 const GAP = 6;
 const PEN_SIZE = 36;
 const TOOLBAR_HEIGHT = 36;
-const EDITOR_WIDTH = 340;
-const EDITOR_MIN_HEIGHT = 130;
-const EDITOR_MAX_HEIGHT = 340;
+const BAR_HEIGHT = 18;
+/** Limits for a window whose height follows its content. */
+const AUTO_MIN_HEIGHT = BAR_HEIGHT + 130;
+const AUTO_MAX_HEIGHT = BAR_HEIGHT + 340;
+/** The toolbar always stays above the window, so the window cannot go higher than this. */
+const MIN_TOP = MARGIN + TOOLBAR_HEIGHT + GAP;
 const TOAST_MS = 3500;
 /** A closed editor stays hidden this long before removal, so its last save can finish. */
 const EDITOR_LINGER_MS = 1500;
@@ -33,8 +39,37 @@ button:focus-visible { outline: 2px solid #35c58b; outline-offset: 1px; }
 .swatch { width: 16px; height: 16px; border-radius: 4px; }
 .palette { display: flex; gap: 2px; }
 .palette [aria-pressed="true"] { background: #2d3342; }
-iframe { display: block; width: ${EDITOR_WIDTH}px; border: 0; border-radius: 8px; background: #1b1f2a;
-  box-shadow: 0 6px 22px rgb(0 0 0 / .4); color-scheme: dark; }
+.window { display: flex; flex-direction: column; border-radius: 8px; background: #1b1f2a;
+  box-shadow: 0 6px 22px rgb(0 0 0 / .4); }
+.bar { flex: none; display: grid; place-items: center; height: ${BAR_HEIGHT}px; border-radius: 8px 8px 0 0;
+  cursor: move; touch-action: none; }
+.bar::after { content: ''; width: 40px; height: 4px; border-radius: 2px; background: #6b7387; }
+.bar:hover { background: #2d3342; }
+.bar:hover::after, .bar.dragging::after { background: #35c58b; }
+iframe { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 0 0 8px 8px;
+  background: #1b1f2a; color-scheme: dark; }
+/* Otherwise the editor would receive the pointer's events during a drag. */
+.window.dragging iframe { pointer-events: none; }
+
+/* The resize handles mostly lie outside the window, so they do not cover the editor. */
+.handle { position: absolute; display: grid; place-items: center; touch-action: none; }
+.handle-left, .handle-right { top: 0; bottom: 0; width: 12px; cursor: ew-resize; }
+.handle-left { left: -9px; }
+.handle-right { right: -9px; }
+.handle-bottom { left: 0; right: 0; bottom: -9px; height: 12px; cursor: ns-resize; }
+.handle-left::after, .handle-right::after, .handle-bottom::after { content: ''; border-radius: 2px;
+  background: #8d95a7; opacity: .8; }
+.handle-left::after, .handle-right::after { width: 4px; height: 32px; }
+.handle-bottom::after { width: 32px; height: 4px; }
+.handle:hover::after, .handle.dragging::after { background: #35c58b; opacity: 1; }
+.handle-bottom-left, .handle-bottom-right { bottom: -8px; width: 24px; height: 24px; }
+.handle-bottom-left { left: -8px; cursor: nesw-resize; }
+.handle-bottom-right { right: -8px; cursor: nwse-resize; }
+/* The visible grip in the bottom right corner. */
+.handle-bottom-right::after { content: ''; width: 10px; height: 10px; border: solid #8d95a7;
+  border-width: 0 2px 2px 0; border-radius: 0 0 4px 0; transform: translate(-3px, -3px); }
+.handle-bottom-right:hover::after, .handle-bottom-right.dragging::after { background: none;
+  border-color: #35c58b; }
 .toast { left: 50%; bottom: 32px; transform: translateX(-50%); max-width: 80vw; padding: 10px 16px;
   border-radius: 8px; background: #1b1f2a; box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
 `;
@@ -44,19 +79,33 @@ export type Locate = () => DOMRect | null;
 
 export interface NoteActions {
   onOpenPanel(): void;
+  /** Called once, when the user has finished resizing. */
+  onResize(size: EditorSize): void;
   onColor(color: Color): void;
   onCopy(): void;
   onCopyQuote(): void;
   onDelete(): void;
 }
 
+const RESIZE_HANDLES = ['left', 'right', 'bottom', 'bottom-left', 'bottom-right'] as const;
+
 interface OpenNote {
   id: string;
   toolbar: HTMLElement;
+  /** Contains the drag bar, the editor's iframe and the resize handles. */
+  window: HTMLElement;
   frame: HTMLIFrameElement;
-  frameHeight: number;
+  /** The height that fits the content. */
+  contentHeight: number;
   setColor(color: Color): void;
   place(): void;
+}
+
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
@@ -76,6 +125,42 @@ function createButton(icon: IconName, label: string, onClick: () => void): HTMLB
   return button;
 }
 
+/**
+ * Makes `handle` draggable. `onStart` returns the function that is called, for every move,
+ * with the distance from where the drag began. `onEnd` is called only if there was a move.
+ */
+function makeDraggable(
+  handle: HTMLElement,
+  container: HTMLElement,
+  onStart: () => (dx: number, dy: number) => void,
+  onEnd?: () => void,
+): void {
+  handle.addEventListener('pointerdown', (down) => {
+    if (down.button !== 0) return;
+    const onMove = onStart();
+    let moved = false;
+    const drag = new AbortController();
+    const { signal } = drag;
+    // Keeps the events coming when the pointer leaves the handle or the browser window.
+    handle.setPointerCapture(down.pointerId);
+    for (const element of [handle, container]) element.classList.add('dragging');
+
+    handle.addEventListener('pointermove', (move) => {
+      const dx = move.clientX - down.clientX;
+      const dy = move.clientY - down.clientY;
+      if (!moved && !dx && !dy) return;
+      moved = true;
+      onMove(dx, dy);
+    }, { signal });
+    // Also fires when the drag is cancelled.
+    handle.addEventListener('lostpointercapture', () => {
+      drag.abort();
+      for (const element of [handle, container]) element.classList.remove('dragging');
+      if (moved) onEnd?.();
+    }, { signal });
+  });
+}
+
 /** Everything the extension shows on top of the page, isolated in a closed shadow root. */
 export class Overlay {
   private readonly host = document.createElement('gz-highlighter');
@@ -88,6 +173,7 @@ export class Overlay {
   private toastTimer = 0;
   private frameRequested = false;
   private note: OpenNote | null = null;
+  private editorSize = DEFAULT_EDITOR_SIZE;
 
   constructor(signal: AbortSignal) {
     const sheet = new CSSStyleSheet();
@@ -122,6 +208,11 @@ export class Overlay {
     return this.note?.id ?? null;
   }
 
+  /** Sets the size of notes opened from now on. */
+  setEditorSize(size: EditorSize): void {
+    this.editorSize = size;
+  }
+
   contains(event: Event): boolean {
     return event.composedPath().includes(this.host);
   }
@@ -154,69 +245,155 @@ export class Overlay {
     this.attach();
 
     const { toolbar, setColor } = this.createToolbar(color, actions);
+    const noteWindow = document.createElement('div');
+    noteWindow.className = 'layer window';
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    bar.title = '拖动可移动位置，双击恢复默认大小和位置';
     const frame = document.createElement('iframe');
-    frame.className = 'layer';
     frame.title = '笔记';
     frame.src = `${chrome.runtime.getURL('editor.html')}#${encodeURIComponent(id)}`;
     frame.addEventListener('load', () => frame.focus());
 
+    // What the user chose. A small browser window can limit it for the time being.
+    let size = this.editorSize;
+    // Moving the window detaches it from the highlighted text, so it stays where it was put
+    // while the page scrolls. Resizing it does not.
+    let detached = false;
+    // Set by moving or resizing. Relative to the text, or to the screen once detached.
+    let offset: { left: number; top: number } | null = null;
+
     // The layout is chosen once, so it does not jump around while the user types.
     const initial = locate();
+    const expectedHeight = size.height ?? AUTO_MAX_HEIGHT;
     const split =
       initial !== null &&
       initial.top - MARGIN - TOOLBAR_HEIGHT >= MARGIN &&
-      initial.bottom + MARGIN + EDITOR_MAX_HEIGHT <= innerHeight - MARGIN;
-    const stackHeight = TOOLBAR_HEIGHT + GAP + EDITOR_MAX_HEIGHT;
+      initial.bottom + MARGIN + expectedHeight <= innerHeight - MARGIN;
+    const stackHeight = TOOLBAR_HEIGHT + GAP + expectedHeight;
     const above =
       initial !== null &&
       initial.bottom + MARGIN + stackHeight > innerHeight - MARGIN &&
       initial.top - MARGIN - stackHeight >= MARGIN;
 
-    const offsetX = x - 24 - (initial?.left ?? 0);
     let last = initial ?? new DOMRect(x, innerHeight / 3, 0, 0);
+    const offsetX = x - 24 - last.left;
+
+    /** Keeps the window on the screen. */
+    const fit = (box: Box): Box => {
+      const width = Math.min(box.width, innerWidth - 2 * MARGIN);
+      const height = Math.min(box.height, Math.max(0, innerHeight - MIN_TOP - MARGIN));
+      return {
+        width,
+        height,
+        left: clamp(box.left, MARGIN, innerWidth - width - MARGIN),
+        top: clamp(box.top, MIN_TOP, innerHeight - height - MARGIN),
+      };
+    };
+
+    const origin = () => (detached ? { left: 0, top: 0 } : { left: last.left, top: last.top });
+
+    const setPosition = (left: number, top: number) => {
+      offset = { left: left - origin().left, top: top - origin().top };
+    };
+
+    const measure = (): Box => {
+      const height = size.height ?? note.contentHeight;
+      if (offset) {
+        const left = origin().left + offset.left;
+        const top = origin().top + offset.top;
+        return fit({ left, top, width: size.width, height });
+      }
+      let top = last.bottom + MARGIN;
+      if (above) top = last.top - MARGIN - height;
+      else if (!split) top += TOOLBAR_HEIGHT + GAP;
+      return fit({ left: last.left + offsetX, top, width: size.width, height });
+    };
 
     const place = () => {
       last = locate() ?? last;
-      const height = note.frameHeight;
-      const left = clamp(
-        last.left + offsetX,
-        MARGIN,
-        Math.max(MARGIN, innerWidth - EDITOR_WIDTH - MARGIN),
-      );
-      let toolbarTop: number;
-      let frameTop: number;
-      if (split) {
-        toolbarTop = last.top - MARGIN - TOOLBAR_HEIGHT;
-        frameTop = last.bottom + MARGIN;
-      } else {
-        toolbarTop = above
-          ? last.top - MARGIN - height - GAP - TOOLBAR_HEIGHT
-          : last.bottom + MARGIN;
-        frameTop = toolbarTop + TOOLBAR_HEIGHT + GAP;
-      }
-      frameTop = clamp(
-        frameTop,
-        MARGIN + TOOLBAR_HEIGHT + GAP,
-        Math.max(MARGIN + TOOLBAR_HEIGHT + GAP, innerHeight - height - MARGIN),
-      );
-      toolbarTop = split
-        ? clamp(toolbarTop, MARGIN, frameTop - TOOLBAR_HEIGHT - GAP)
-        : frameTop - TOOLBAR_HEIGHT - GAP;
-      frame.style.height = `${height}px`;
-      moveTo(toolbar, left, toolbarTop);
-      moveTo(frame, left, frameTop);
+      const { left, top, width, height } = measure();
+      const toolbarTop = top - GAP - TOOLBAR_HEIGHT;
+      noteWindow.style.width = `${width}px`;
+      noteWindow.style.height = `${height}px`;
+      moveTo(noteWindow, left, top);
+      // Next to the text, the toolbar can be above it while the window is below it.
+      moveTo(toolbar, left, split && !detached
+        ? clamp(last.top - MARGIN - TOOLBAR_HEIGHT, MARGIN, toolbarTop)
+        : toolbarTop);
     };
+
+    makeDraggable(bar, noteWindow, () => {
+      const start = measure();
+      return (dx, dy) => {
+        const { left, top } = fit({ ...start, left: start.left + dx, top: start.top + dy });
+        detached = true;
+        setPosition(left, top);
+        place();
+      };
+    });
+    bar.addEventListener('dblclick', () => {
+      size = DEFAULT_EDITOR_SIZE;
+      offset = null;
+      detached = false;
+      place();
+      saveSize();
+    });
+
+    const saveSize = () => {
+      this.editorSize = size;
+      actions.onResize(size);
+    };
+
+    const handles = RESIZE_HANDLES.map((name) => {
+      const handle = document.createElement('div');
+      handle.className = `handle handle-${name}`;
+      handle.title = '拖动调整大小';
+      const fromLeft = name.endsWith('left');
+      const fromRight = name.endsWith('right');
+      const fromBottom = name.startsWith('bottom');
+
+      // Moves the dragged edges and keeps the others where they are.
+      makeDraggable(handle, noteWindow, () => {
+        const start = measure();
+        const right = start.left + start.width;
+        const resize = (value: number, limits: { min: number; max: number }, space: number) => {
+          const max = Math.min(limits.max, space);
+          return Math.round(clamp(value, Math.min(limits.min, max), max));
+        };
+        return (dx, dy) => {
+          let { left, width } = start;
+          if (fromLeft) {
+            width = resize(start.width - dx, EDITOR_WIDTH, right - MARGIN);
+            left = right - width;
+          } else if (fromRight) {
+            width = resize(start.width + dx, EDITOR_WIDTH, innerWidth - MARGIN - left);
+          }
+          // Until the height is changed, it keeps following the content.
+          const height = fromBottom && (dy !== 0 || size.height !== null)
+            ? resize(start.height + dy, EDITOR_HEIGHT, innerHeight - MARGIN - start.top)
+            : size.height;
+          size = { width: fromLeft || fromRight ? width : size.width, height };
+          // Fixes the other edges, which the automatic position could move.
+          setPosition(left, start.top);
+          place();
+        };
+      }, saveSize);
+      return handle;
+    });
 
     const note: OpenNote = {
       id,
       toolbar,
+      window: noteWindow,
       frame,
-      frameHeight: EDITOR_MIN_HEIGHT,
+      contentHeight: AUTO_MIN_HEIGHT,
       setColor,
       place,
     };
     this.note = note;
-    this.root.append(toolbar, frame);
+    noteWindow.append(bar, frame, ...handles);
+    this.root.append(noteWindow, toolbar);
     place();
   }
 
@@ -226,12 +403,12 @@ export class Overlay {
 
   closeNote(): void {
     if (!this.note) return;
-    const { toolbar, frame } = this.note;
+    const { toolbar, window: noteWindow, frame } = this.note;
     this.note = null;
     toolbar.remove();
-    frame.hidden = true;
+    noteWindow.hidden = true;
     frame.blur();
-    setTimeout(() => frame.remove(), EDITOR_LINGER_MS);
+    setTimeout(() => noteWindow.remove(), EDITOR_LINGER_MS);
   }
 
   showToast(message: string): void {
@@ -309,7 +486,7 @@ export class Overlay {
     if (event.data.type === 'editor:close') {
       this.closeNote();
     } else if (event.data.type === 'editor:resize') {
-      note.frameHeight = clamp(event.data.height, EDITOR_MIN_HEIGHT, EDITOR_MAX_HEIGHT);
+      note.contentHeight = clamp(event.data.height + BAR_HEIGHT, AUTO_MIN_HEIGHT, AUTO_MAX_HEIGHT);
       note.place();
     }
   }

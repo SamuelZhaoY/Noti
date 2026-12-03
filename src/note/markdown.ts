@@ -75,8 +75,8 @@ const RICH_HTML =
  * Decides whether a paste should be parsed as Markdown. Real rich text is left alone, but
  * code editors also put styled HTML on the clipboard, and that does not count as rich text.
  */
-export function shouldParseAsMarkdown(text: string, html: string, fromCodeEditor = false): boolean {
-  if (!fromCodeEditor && RICH_HTML.test(html)) return false;
+export function shouldParseAsMarkdown(text: string, html: string): boolean {
+  if (RICH_HTML.test(html)) return false;
   return MARKDOWN_PATTERNS.some((pattern) => pattern.test(text));
 }
 

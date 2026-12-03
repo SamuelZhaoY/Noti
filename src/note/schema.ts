@@ -3,6 +3,7 @@ import Highlight from '@tiptap/extension-highlight';
 import { DOMSerializer, Node } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
 import type { NoteDoc } from '../shared/types';
+import { highlightCode, resolveLanguage } from './languages';
 
 /** The formats a note supports. The editor, the panel, import and export all share this. */
 export const noteExtensions: Extensions = [
@@ -28,9 +29,26 @@ export function parseNote(note: NoteDoc): Node {
 
 /** Builds DOM through the schema, so nothing outside the supported formats can appear. */
 export function renderNote(note: NoteDoc): DocumentFragment {
-  return DOMSerializer.fromSchema(noteSchema).serializeFragment(
+  const fragment = DOMSerializer.fromSchema(noteSchema).serializeFragment(
     parseNote(note).content,
   ) as DocumentFragment;
+  for (const code of fragment.querySelectorAll<HTMLElement>('pre > code')) colorCode(code);
+  return fragment;
+}
+
+function colorCode(code: HTMLElement): void {
+  const prefix = 'language-';
+  const language = [...code.classList].find((name) => name.startsWith(prefix))?.slice(prefix.length);
+  const { label } = resolveLanguage(language);
+  if (label) code.parentElement!.dataset.language = label;
+  const parts = highlightCode(code.textContent ?? '', language).map(({ text, className }) => {
+    if (!className) return text;
+    const span = document.createElement('span');
+    span.className = className;
+    span.textContent = text;
+    return span;
+  });
+  code.replaceChildren(...parts);
 }
 
 export function noteToText(note: NoteDoc | null): string {

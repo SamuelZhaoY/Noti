@@ -3,9 +3,11 @@
 :root { color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
+/* Scrolling past the end of a note must not scroll the web page behind it. */
+html, body, #note { overscroll-behavior: contain; }
 body { background: #1b1f2a; color: #e6e8ee; font: 14px/1.5 system-ui, sans-serif; overflow: hidden; }
 [hidden] { display: none !important; }
-#app { display: flex; flex-direction: column; max-height: 100vh; }
+#app { display: flex; flex-direction: column; height: 100vh; }
 button { all: unset; box-sizing: border-box; cursor: pointer; }
 button:focus-visible { outline: 2px solid #35c58b; }
 .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8;
@@ -19,10 +21,17 @@ button:focus-visible { outline: 2px solid #35c58b; }
 .tag button { display: grid; }
 .tag .icon { width: 12px; height: 12px; }
 
-#note { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid #2d3342; background: #202534; }
+#note { flex: 1; min-height: 0; overflow-y: auto; cursor: text; border-top: 1px solid #2d3342; background: #202534; }
 #note .tiptap { min-height: 56px; padding: 8px 12px; outline: 0; }
 #note p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0;
   color: #747c8f; pointer-events: none; }
+
+.code-block { margin: 6px 0; border-radius: 6px; background: #11141b; }
+.note-content .code-block pre { margin: 0; padding-top: 2px; background: none; }
+.code-block select { display: block; field-sizing: content; max-width: 100%; margin-left: auto; padding: 4px 6px; border: 0; border-radius: 6px;
+  background: #11141b; color: #8d95a7; font: 11px system-ui, sans-serif; cursor: pointer; }
+.code-block select:hover { color: #e6e8ee; }
+.code-block select:focus-visible { outline: 2px solid #35c58b; }
 
 #format { display: flex; flex: none; align-items: center; gap: 1px; padding: 4px 8px; background: #202534; }
 #format button { display: grid; place-items: center; min-width: 26px; height: 26px; border-radius: 5px;

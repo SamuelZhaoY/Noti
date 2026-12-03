@@ -28,7 +28,10 @@ test('parses every supported format', () => {
   );
   expect(html('1. a\n2. b')).toContain('<ol><li><p>a</p></li>');
   expect(html('> quote')).toBe('<blockquote><p>quote</p></blockquote>');
-  expect(html('```js\nlet a\n```')).toContain('<code class="language-js">let a</code>');
+  expect(html('```js\nlet a\n```')).toBe(
+    '<pre data-language="JavaScript"><code class="language-js">' +
+      '<span class="hljs-keyword">let</span> a</code></pre>',
+  );
   expect(html('[x](https://a.com)')).toContain('href="https://a.com"');
 });
 

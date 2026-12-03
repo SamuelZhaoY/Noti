@@ -13,6 +13,19 @@
 .note-content code { padding: 1px 4px; border-radius: 4px; background: #2d3342; font: 0.9em ui-monospace, monospace; }
 .note-content pre { margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: #11141b; overflow-x: auto; }
 .note-content pre code { padding: 0; background: none; }
+.note-content pre[data-language]::before { content: attr(data-language); display: block; margin-bottom: 4px;
+  color: #8d95a7; font: 11px/1.4 system-ui, sans-serif; text-align: right; }
+.note-content :is(.hljs-comment, .hljs-quote) { color: #8b94a8; font-style: italic; }
+.note-content :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-doctag) { color: #d7a6ff; }
+.note-content :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-meta .hljs-string) { color: #a5e08a; }
+.note-content :is(.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-link) { color: #ffb37a; }
+.note-content :is(.hljs-title, .hljs-section, .hljs-selector-id, .hljs-selector-class) { color: #7cc4ff; }
+.note-content :is(.hljs-type, .hljs-built_in, .hljs-title.class_) { color: #f3d37a; }
+.note-content :is(.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-name) { color: #7fdfe0; }
+.note-content :is(.hljs-meta, .hljs-selector-attr, .hljs-selector-pseudo) { color: #9fb4d8; }
+.note-content .hljs-deletion { color: #ff9a9f; }
+.note-content .hljs-emphasis { font-style: italic; }
+.note-content .hljs-strong { font-weight: 700; }
 .note-content mark { border-radius: 2px; background: #fff59d; color: #1b1b1b; }
 .note-content a { color: #6cc4ff; }
 .note-content hr { margin: 10px 0; border: 0; border-top: 1px solid #3a4152; }
