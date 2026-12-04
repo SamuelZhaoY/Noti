@@ -11,11 +11,21 @@ import {
   t,
   toLocaleSetting,
 } from '../i18n';
-import { formatDate } from '../shared/format';
+import { formatDate, formatDateTime } from '../shared/format';
 import { groupByPage, groupBySite, type PageGroup } from '../shared/group';
 import { request } from '../shared/messages';
 import { parseBackup, toBackup } from '../transfer/backup';
 import { toMarkdown } from '../transfer/markdown-export';
+import {
+  canPickFolder,
+  chooseSyncFolder,
+  clearSyncFolder,
+  loadSyncFolder,
+  readSyncFile,
+  SYNC_FILE_NAME,
+  writeSyncFile,
+  type SyncFolder,
+} from '../transfer/sync-folder';
 import { ChatPanel } from './ChatPanel';
 import { HighlightCard } from './HighlightCard';
 import { useCurrentPageKey, useSnapshot } from './hooks';
@@ -23,6 +33,7 @@ import { Icon } from './Icon';
 import { ImportDialog } from './ImportDialog';
 import { decodeUrl, searchSites } from './search';
 import { SideHint } from './SideHint';
+import { SyncFolderDialog } from './SyncFolderDialog';
 
 type View = 'site' | 'page';
 type Notice = { kind: 'info' | 'error'; text: string };
@@ -103,6 +114,8 @@ function App() {
   const [incoming, setIncoming] = useState<Snapshot | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [syncFolder, setSyncFolder] = useState<SyncFolder>();
+  const [syncOpen, setSyncOpen] = useState(false);
 
   const showError = (error: unknown) =>
     setNotice({ kind: 'error', text: error instanceof Error ? error.message : String(error) });
@@ -110,6 +123,10 @@ function App() {
     setNotice(null);
     action().catch(showError);
   };
+
+  useEffect(() => {
+    if (canPickFolder()) loadSyncFolder().then(setSyncFolder, showError);
+  }, []);
 
   const snapshot = useSnapshot(showError);
   const currentKey = useCurrentPageKey();
@@ -138,7 +155,48 @@ function App() {
   const exportBackup = () =>
     run(async () => {
       const content = toBackup(await readSnapshot());
+      if (syncFolder) {
+        await writeSyncFile(syncFolder, content);
+        setNotice({
+          kind: 'info',
+          text: t('sync.saved', { folder: syncFolder.name, file: SYNC_FILE_NAME }),
+        });
+        return;
+      }
       download(`${t('export.fileName')}-${formatDate(Date.now())}.json`, 'application/json', content);
+    });
+
+  /** With a sync folder, one click merges its file; there is nothing to overwrite by mistake. */
+  const importBackup = () => {
+    if (!syncFolder) {
+      fileInput.current?.click();
+      return;
+    }
+    run(async () => {
+      const { content, lastModified } = await readSyncFile(syncFolder);
+      const { added, updated, deleted } = await mergeAll(parseBackup(content));
+      setNotice({
+        kind: 'info',
+        text: t('sync.merged', { time: formatDateTime(lastModified), added, updated, deleted }),
+      });
+      await request('data:imported', null);
+    });
+  };
+
+  const chooseFolder = () =>
+    run(async () => {
+      const folder = await chooseSyncFolder();
+      if (!folder) return;
+      setSyncFolder(folder);
+      setSyncOpen(false);
+      setNotice({ kind: 'info', text: t('sync.current', { folder: folder.name }) });
+    });
+
+  const clearFolder = () =>
+    run(async () => {
+      await clearSyncFolder();
+      setSyncFolder(undefined);
+      setSyncOpen(false);
     });
 
   const readFile = (input: HTMLInputElement) => {
@@ -282,12 +340,33 @@ function App() {
         <button type="button" disabled={!total} onClick={exportMarkdown}>
           <Icon name="download" /> Markdown
         </button>
-        <button type="button" disabled={!snapshot} onClick={exportBackup}>
+        <button
+          type="button"
+          disabled={!snapshot}
+          title={syncFolder && t('sync.saveTo', { folder: syncFolder.name })}
+          onClick={exportBackup}
+        >
           <Icon name="download" /> {t('panel.backup')}
         </button>
-        <button type="button" disabled={!snapshot} onClick={() => fileInput.current?.click()}>
+        <button
+          type="button"
+          disabled={!snapshot}
+          title={syncFolder && t('sync.loadFrom', { folder: syncFolder.name })}
+          onClick={importBackup}
+        >
           <Icon name="upload" /> {t('panel.import')}
         </button>
+        {canPickFolder() && (
+          <button
+            type="button"
+            class={`sync-button${syncFolder ? ' active' : ''}`}
+            aria-label={t('sync.title')}
+            title={syncFolder ? t('sync.current', { folder: syncFolder.name }) : t('sync.title')}
+            onClick={() => setSyncOpen(true)}
+          >
+            <Icon name="folder" />
+          </button>
+        )}
         <input
           ref={fileInput}
           type="file"
@@ -296,6 +375,19 @@ function App() {
           onChange={(event) => readFile(event.currentTarget)}
         />
       </footer>
+
+      {syncOpen && (
+        <SyncFolderDialog
+          folder={syncFolder}
+          onChoose={chooseFolder}
+          onClear={clearFolder}
+          onImportFile={() => {
+            setSyncOpen(false);
+            fileInput.current?.click();
+          }}
+          onClose={() => setSyncOpen(false)}
+        />
+      )}
 
       {incoming && (
         <ImportDialog

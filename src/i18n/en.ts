@@ -9,6 +9,7 @@ export const en: Record<keyof typeof zh, string> = {
   'common.dismiss': 'Dismiss',
   'common.delete': 'Delete',
   'common.confirmDelete': 'Confirm delete',
+  'common.close': 'Close',
 
   'color.yellow': 'Yellow',
   'color.green': 'Green',
@@ -96,6 +97,28 @@ export const en: Record<keyof typeof zh, string> = {
   'export.tags': 'Tags: {tags}',
   'export.tagSeparator': ', ',
   'export.viewSource': 'View source',
+
+  'sync.title': 'Sync folder',
+  'sync.intro':
+    'Once set, Backup writes {file} straight into this folder and Import merges that file in one click. Pick a folder in iCloud Drive or another cloud drive to sync notes across devices.',
+  'sync.none': 'Not set: Backup and Import ask for a file each time.',
+  'sync.current': 'Sync folder: {folder}',
+  'sync.choose': 'Choose folder',
+  'sync.change': 'Change folder',
+  'sync.chooseHint': 'Tip: create one folder in iCloud Drive and choose it on every device.',
+  'sync.importFile': 'Import another file…',
+  'sync.importFileHint': 'Pick a backup file yourself, to merge it or overwrite local data.',
+  'sync.clear': 'Stop using the sync folder',
+  'sync.clearHint': 'Backups are downloaded again, and Import asks for a file.',
+  'sync.saveTo': 'Back up to {folder}',
+  'sync.loadFrom': 'Merge from {folder}',
+  'sync.saved': 'Backed up to {folder}/{file}',
+  'sync.merged':
+    'Merged from the sync folder (file saved {time}): {added} added, {updated} updated, {deleted} deleted',
+  'sync.denied': 'No permission to use the folder "{folder}"',
+  'sync.folderMissing': 'The folder "{folder}" is gone. Please choose the sync folder again.',
+  'sync.fileMissing':
+    '"{folder}" has no {file} yet. Click Backup on your other device first and let the cloud drive finish syncing.',
 
   'backup.invalid': 'The backup file is invalid: {where}',
   'backup.notJson': 'Cannot read the file: it is not valid JSON',

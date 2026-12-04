@@ -66,6 +66,9 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 24px; }
 .actions button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 6px; padding: 7px 4px;
   border-radius: 7px; background: #262b38; font-size: 13px; white-space: nowrap; }
 .actions button:hover:enabled { background: #323949; }
+.actions .sync-button { flex: none; padding: 7px 9px; color: #8d95a7; }
+.actions .sync-button.active { color: #6fe0ae; }
+.sync-folder .current { color: inherit; font-weight: 600; word-break: break-all; }
 
 dialog { width: min(360px, calc(100vw - 24px)); padding: 18px; border: 1px solid #323949; border-radius: 12px;
   background: #191d27; color: inherit; }

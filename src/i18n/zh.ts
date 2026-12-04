@@ -8,6 +8,7 @@ export const zh = {
   'common.dismiss': '关闭提示',
   'common.delete': '删除',
   'common.confirmDelete': '确认删除',
+  'common.close': '关闭',
 
   'color.yellow': '黄色',
   'color.green': '绿色',
@@ -93,6 +94,28 @@ export const zh = {
   'export.tags': '标签：{tags}',
   'export.tagSeparator': '、',
   'export.viewSource': '查看原文',
+
+  'sync.title': '同步文件夹',
+  'sync.intro':
+    '设置后，“数据备份”会直接写入该文件夹中的 {file}，“导入”会一键合并这个文件。选择 iCloud Drive 等云盘里的文件夹，即可在多台设备间同步笔记。',
+  'sync.none': '尚未设置，备份与导入需要手动选择文件。',
+  'sync.current': '同步文件夹：{folder}',
+  'sync.choose': '选择文件夹',
+  'sync.change': '更换文件夹',
+  'sync.chooseHint': '建议在 iCloud Drive 中新建一个专用文件夹，每台设备都选择它。',
+  'sync.importFile': '从其他文件导入…',
+  'sync.importFileHint': '手动选择备份文件，可选择合并或覆盖本机数据。',
+  'sync.clear': '停止使用同步文件夹',
+  'sync.clearHint': '恢复为下载备份文件、手动选择文件导入。',
+  'sync.saveTo': '备份到 {folder}',
+  'sync.loadFrom': '从 {folder} 合并导入',
+  'sync.saved': '已备份到 {folder}/{file}',
+  'sync.merged':
+    '已从同步文件夹合并（文件保存于 {time}）：新增 {added} 条，更新 {updated} 条，删除 {deleted} 条',
+  'sync.denied': '没有访问文件夹“{folder}”的权限',
+  'sync.folderMissing': '找不到文件夹“{folder}”，请重新选择同步文件夹',
+  'sync.fileMissing':
+    '“{folder}”中还没有 {file}。请先在另一台设备上点击“数据备份”，并等待云盘同步完成。',
 
   'backup.invalid': '备份文件内容有误：{where}',
   'backup.notJson': '无法读取：这不是有效的 JSON 文件',

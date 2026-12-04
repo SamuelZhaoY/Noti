@@ -28,6 +28,7 @@ export const ICONS = {
   stop: ['M7 7h10v10H7z'],
   insert: ['M5 4h9l5 5v11H5z', 'M14 4v5h5', 'M12 11v6', 'M9 14h6'],
   check: ['M5 12.5l4.5 4.5L19 7'],
+  folder: ['M3 6.5V18a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8.5a1 1 0 0 0-1-1h-8l-2-2.5H4a1 1 0 0 0-1 1z'],
 } as const;
 
 export type IconName = keyof typeof ICONS;

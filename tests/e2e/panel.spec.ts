@@ -139,6 +139,66 @@ test('a second device can import the first device\'s backup', async ({ panel, pa
   await expect.poll(() => painted(page)).toEqual([['blue', QUOTE]]);
 });
 
+test('a sync folder backs up and imports in one click', async ({ panel, page, port }) => {
+  const url = `http://localhost:${port}/doc`;
+  const exact = QUOTE.replace(/\s/g, '');
+  const fromOtherDevice = {
+    format: 'gz-web-highlighter',
+    version: 1,
+    pages: [{ pageKey: url, url, title: 'Data model', siteName: 'Python Docs', updatedAt: 1 }],
+    highlights: [{
+      id: 'from-device-1', pageKey: url, text: QUOTE, color: 'green', note: null, tags: [],
+      anchor: { exact, prefix: '', suffix: '', start: 0, end: exact.length },
+      createdAt: 1, updatedAt: 1,
+    }],
+    tombstones: [],
+  };
+  // The origin private file system stands in for a folder in iCloud Drive: its handles are
+  // real, so they can be stored and written like the ones the folder picker returns.
+  const stubPicker = () =>
+    panel.evaluate(() => {
+      window.showDirectoryPicker = () =>
+        navigator.storage.getDirectory().then((root) =>
+          root.getDirectoryHandle('iCloud', { create: true })) as never;
+    });
+  const syncFile = (content?: string) =>
+    panel.evaluate(async (content) => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('iCloud');
+      const handle = await dir.getFileHandle('gz-web-highlighter-backup.json', { create: true });
+      if (content !== undefined) {
+        const writable = await handle.createWritable();
+        await writable.write(content);
+        await writable.close();
+      }
+      return (await handle.getFile()).text();
+    }, content);
+
+  await stubPicker();
+  await panel.getByRole('button', { name: '同步文件夹' }).click();
+  await panel.getByRole('button', { name: /选择文件夹/ }).click();
+  await expect(panel.getByText('同步文件夹：iCloud')).toBeVisible();
+
+  await panel.getByRole('button', { name: '导入' }).click();
+  await expect(panel.getByText('中还没有 gz-web-highlighter-backup.json')).toBeVisible();
+
+  await syncFile(JSON.stringify(fromOtherDevice));
+  await page.goto('/doc');
+  await panel.getByRole('button', { name: '导入' }).click();
+  await expect(panel.getByText(/已从同步文件夹合并.*新增 1 条/)).toBeVisible();
+  await expect.poll(() => painted(page)).toEqual([['green', QUOTE]]);
+
+  // The folder is remembered, and Backup writes there instead of downloading.
+  await panel.reload();
+  await panel.getByRole('button', { name: '数据备份' }).click();
+  await expect(panel.getByText('已备份到 iCloud/gz-web-highlighter-backup.json')).toBeVisible();
+  const saved = JSON.parse(await syncFile());
+  expect(saved.highlights.map((h: { id: string }) => h.id)).toEqual(['from-device-1']);
+
+  await panel.getByRole('button', { name: '同步文件夹' }).click();
+  await panel.getByRole('button', { name: /停止使用同步文件夹/ }).click();
+  expect(await exportFile(panel, '数据备份')).toContain('from-device-1');
+});
+
 test('points to the Chrome setting until the panel is on the left', async ({ context, panel }) => {
   const hint = panel.locator('.side-hint');
   await expect(hint).toBeVisible();
